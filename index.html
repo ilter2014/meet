@@ -1,0 +1,3379 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Data Meet — Sunucusuz Görüntülü Toplantı</title>
+
+  <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- PeerJS (Sunucusuz WebRTC Sinyalleşme İstemcisi) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            meet: {
+              dark: '#111317',
+              surface: '#1c1f26',
+              elevated: '#262a33',
+              border: '#323742',
+              blue: '#1a73e8',
+              blueSoft: '#8ab4f8',
+              green: '#34a853',
+              red: '#ea4335',
+              yellow: '#fbbc04',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Genel stil ve akıcı kaydırma */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Özel ince kaydırma çubuğu */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Ana sayfa yumuşak arka plan deseni */
+    .home-grid-bg {
+      background-image:
+        radial-gradient(circle at 15% 20%, rgba(26, 115, 232, 0.08), transparent 45%),
+        radial-gradient(circle at 85% 80%, rgba(52, 168, 83, 0.07), transparent 45%),
+        linear-gradient(to right, rgba(15, 23, 42, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 23, 42, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    }
+
+    /* Konuşan katılımcı parıltı halkası */
+    .tile-speaking {
+      box-shadow: 0 0 0 3px #8ab4f8, 0 0 24px rgba(138, 180, 248, 0.35) !important;
+    }
+
+    /* Ayna efekti (yerel kamera) */
+    .video-mirror {
+      transform: scaleX(-1);
+    }
+
+    /* Uçan emoji tepki animasyonu */
+    @keyframes floatUp {
+      0% {
+        opacity: 0;
+        transform: translateY(0) scale(0.6) rotate(-6deg);
+      }
+      12% {
+        opacity: 1;
+        transform: translateY(-30px) scale(1.15) rotate(4deg);
+      }
+      80% {
+        opacity: 1;
+        transform: translateY(-280px) scale(1.0) rotate(-3deg);
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(-370px) scale(0.85) rotate(6deg);
+      }
+    }
+    .reaction-particle {
+      animation: floatUp 3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      pointer-events: none;
+    }
+
+    /* Bekleme odası radar dalgası */
+    @keyframes softPulse {
+      0% {
+        transform: scale(0.95);
+        opacity: 0.7;
+      }
+      70% {
+        transform: scale(1.45);
+        opacity: 0;
+      }
+      100% {
+        transform: scale(1.45);
+        opacity: 0;
+      }
+    }
+    .radar-ring::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background: rgba(26, 115, 232, 0.35);
+      animation: softPulse 2s ease-out infinite;
+    }
+
+    /* Giriş / çıkış animasyonları */
+    @keyframes slideInRight {
+      from {
+        transform: translateX(24px);
+        opacity: 0;
+      }
+      to {
+        transform: translateX(0);
+        opacity: 1;
+      }
+    }
+    .animate-slide-in {
+      animation: slideInRight 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes fadePop {
+      from {
+        transform: scale(0.96) translateY(8px);
+        opacity: 0;
+      }
+      to {
+        transform: scale(1) translateY(0);
+        opacity: 1;
+      }
+    }
+    .animate-fade-pop {
+      animation: fadePop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Toplantı ekranı yüksekliği (mobil tarayıcı çubuğu uyumlu) */
+    .meeting-viewport {
+      height: 100vh;
+      height: 100dvh;
+    }
+
+    /* Video ızgarası hücreleri için pürüzsüz geçiş */
+    .video-tile {
+      transition: box-shadow 0.18s ease, border-color 0.18s ease, transform 0.2s ease;
+    }
+    .video-tile:hover .tile-hover-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-white text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- ===================================================================== -->
+  <!-- 1. ANA SAYFA (HOME VIEW)                                              -->
+  <!-- ===================================================================== -->
+  <div id="view-home" class="min-h-screen home-grid-bg flex flex-col">
+    <!-- Üst Gezinme Çubuğu -->
+    <header class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-3">
+      <button onclick="navigateHome()" class="flex items-center gap-2.5 group focus:outline-none">
+        <!-- Data Meet SVG Logo -->
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-emerald-500 flex items-center justify-center shadow-md shadow-blue-600/20 group-hover:scale-105 transition">
+          <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="6" width="14" height="12" rx="3" />
+            <path d="M16 10l6-3.5v11L16 14" />
+            <circle cx="9" cy="12" r="2" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <div class="text-left">
+          <span class="font-display font-bold text-xl tracking-tight text-slate-900">Data <span class="text-blue-600">Meet</span></span>
+          <span class="hidden sm:inline-block ml-2 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">Sunucusuz</span>
+        </div>
+      </button>
+
+      <div class="flex items-center gap-2 sm:gap-4">
+        <span id="home-clock" class="hidden md:inline-block text-sm font-medium text-slate-500 tabular-nums"></span>
+        <button
+          onclick="openVercelModal()"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-700 bg-white/90 hover:bg-slate-50 border border-slate-200 shadow-sm transition active:scale-95"
+        >
+          <svg class="w-4 h-4 text-slate-900" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2L2 19.777h20L12 2z" />
+          </svg>
+          <span>Vercel'e Kur</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Ana İçerik -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 lg:py-16 flex flex-col lg:flex-row items-center gap-12 lg:gap-16">
+      <!-- Sol Kolon: Başlık ve İşlemler -->
+      <section class="w-full lg:w-1/2 space-y-7">
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-emerald-800 text-xs font-semibold">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          Uçtan Uca P2P WebRTC • Hesap Gerektirmez
+        </div>
+
+        <h1 class="font-display text-3xl sm:text-5xl lg:text-[3.35rem] font-extrabold tracking-tight text-slate-900 leading-[1.12]">
+          Herkes için güvenli, <span class="bg-gradient-to-r from-blue-600 to-emerald-600 bg-clip-text text-transparent">sunucusuz</span> görüntülü toplantılar.
+        </h1>
+
+        <p class="text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
+          Doğrudan tarayıcılar arası bağlantı kurun. Özel oda kodu oluşturun
+          (<span class="font-mono text-sm px-1.5 py-0.5 rounded bg-slate-100 text-slate-800">asd-asd-asd</span>),
+          arkadaşlarınız istek göndersin, siz onayladıktan sonra toplantıya katılsın.
+        </p>
+
+        <!-- Kullanıcı Adı Girişi -->
+        <div class="max-w-lg space-y-4">
+          <div>
+            <label for="home-username" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+              Görünecek Adınız
+            </label>
+            <div class="relative">
+              <svg class="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <input
+                id="home-username"
+                type="text"
+                maxlength="32"
+                placeholder="Örn: Ahmet Yılmaz"
+                class="w-full pl-11 pr-4 py-3 rounded-xl bg-white border border-slate-300 text-slate-900 placeholder-slate-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 transition text-sm sm:text-base font-medium"
+              />
+            </div>
+          </div>
+
+          <!-- Yeni Toplantı ve Kod ile Katıl Satırı -->
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <button
+              id="btn-new-meeting"
+              onclick="handleCreateNewMeeting()"
+              class="inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-lg shadow-blue-600/25 transition active:scale-[0.98] shrink-0"
+            >
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="6" width="14" height="12" rx="2.5" />
+                <path d="M16 10l6-3v10l-6-3" />
+                <path d="M9 9.5v5M6.5 12h5" />
+              </svg>
+              <span>Yeni Toplantı</span>
+            </button>
+
+            <div class="flex flex-1 items-center gap-2">
+              <div class="relative flex-1">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="10" rx="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                <input
+                  id="home-room-code"
+                  type="text"
+                  placeholder="Kod veya bağlantı (asd-asd-asd)"
+                  class="w-full pl-10 pr-3 py-3.5 rounded-xl bg-white border border-slate-300 text-slate-900 placeholder-slate-400 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 transition"
+                />
+              </div>
+              <button
+                id="btn-home-join"
+                onclick="handleHomeJoinClick()"
+                class="px-4 py-3.5 rounded-xl text-sm font-semibold text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-200 transition active:scale-95 shrink-0"
+              >
+                Katıl
+              </button>
+            </div>
+          </div>
+
+          <p id="home-error-text" class="text-xs sm:text-sm text-red-600 font-medium hidden"></p>
+        </div>
+
+        <!-- Alt Özellik Özeti -->
+        <div class="pt-4 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-xl">
+          <div class="flex items-start gap-2.5">
+            <div class="p-1.5 rounded-lg bg-blue-50 text-blue-600 shrink-0">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+            </div>
+            <div>
+              <p class="text-xs font-bold text-slate-800">Sahip Onaylı Giriş</p>
+              <p class="text-[11px] text-slate-500">Yalnızca kabul ettikleriniz girer.</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <div class="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+            </div>
+            <div>
+              <p class="text-xs font-bold text-slate-800">Tek Linkle Erişim</p>
+              <p class="text-[11px] text-slate-500">/asd-asd-asd adresiyle paylaşın.</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <div class="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <rect x="2" y="3" width="20" height="14" rx="2" />
+                <path d="M8 21h8M12 17v4" />
+              </svg>
+            </div>
+            <div>
+              <p class="text-xs font-bold text-slate-800">Ekran & Sohbet</p>
+              <p class="text-[11px] text-slate-500">Ekran paylaşımı, el kaldırma, tepki.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sağ Kolon: İnteraktif Görsel Kart -->
+      <section class="w-full lg:w-1/2 flex flex-col items-center">
+        <div class="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-2xl shadow-slate-900/10 p-5 sm:p-6 space-y-5 relative overflow-hidden">
+          <div class="absolute -top-12 -right-12 w-36 h-36 bg-blue-500/10 rounded-full blur-2xl pointer-events-none"></div>
+
+          <!-- Mock Toplantı Kartı Önizleme -->
+          <div class="bg-[#161920] rounded-2xl p-4 space-y-3 border border-slate-800">
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+              <span class="inline-flex items-center gap-1.5 font-mono text-slate-200">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                datameet.vercel.app/asd-asd-asd
+              </span>
+              <span class="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-semibold">Canlı</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="aspect-video rounded-xl bg-gradient-to-br from-blue-600/30 to-indigo-900/60 border border-blue-400/40 flex flex-col items-center justify-center relative p-2">
+                <div class="w-10 h-10 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-sm shadow">AY</div>
+                <span class="mt-1.5 text-[10px] font-medium text-white bg-black/40 px-2 py-0.5 rounded-full">Ahmet (Sahip)</span>
+              </div>
+              <div class="aspect-video rounded-xl bg-gradient-to-br from-emerald-600/30 to-teal-900/60 border border-slate-700 flex flex-col items-center justify-center relative p-2">
+                <div class="w-10 h-10 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-sm shadow">ZD</div>
+                <span class="mt-1.5 text-[10px] font-medium text-white bg-black/40 px-2 py-0.5 rounded-full">Zeynep</span>
+              </div>
+            </div>
+
+            <!-- Bekleme Odası Onay Önizleme -->
+            <div class="bg-[#232730] border border-slate-700 rounded-xl p-3 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[11px] font-semibold text-white truncate">Can katılmak istiyor</p>
+                <p class="text-[10px] text-slate-400">Onayınız bekleniyor</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="px-2 py-1 rounded-lg bg-slate-700 text-[10px] font-semibold text-slate-200">Reddet</span>
+                <span class="px-2 py-1 rounded-lg bg-blue-600 text-[10px] font-semibold text-white">Kabul Et</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-center space-y-1.5 px-2">
+            <h2 class="font-display font-bold text-lg text-slate-900">Tam Kontrol Arama Sahibinde</h2>
+            <p class="text-xs sm:text-sm text-slate-500">
+              Toplantı linkine sahip herkes doğrudan içeri giremez; önce bekleme odasına düşer ve yalnızca onayladığınız kişiler görüşmeye dahil olur.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 text-center sm:flex sm:items-center sm:justify-between text-xs text-slate-400 border-t border-slate-200/70">
+      <p>Data Meet — Sıfır sunucu, doğrudan PeerJS & WebRTC teknolojisiyle tarayıcıda çalışır.</p>
+      <p class="mt-1 sm:mt-0">Vercel uyumlu tek dosya mimarisi</p>
+    </footer>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 2. KATILIM ÖNCESİ LOBİ (PRE-JOIN & BEKLEME ODASI)                     -->
+  <!-- ===================================================================== -->
+  <div id="view-prejoin" class="hidden min-h-screen bg-[#f8fafc] flex flex-col">
+    <header class="w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
+      <button onclick="cancelPrejoinAndGoHome()" class="flex items-center gap-2.5 group focus:outline-none">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-emerald-500 flex items-center justify-center shadow-sm">
+          <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <rect x="2" y="6" width="14" height="12" rx="3" />
+            <path d="M16 10l6-3.5v11L16 14" />
+          </svg>
+        </div>
+        <span class="font-display font-bold text-lg text-slate-900">Data <span class="text-blue-600">Meet</span></span>
+      </button>
+
+      <div class="flex items-center gap-2">
+        <button
+          onclick="copyCurrentRoomLink()"
+          class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-mono font-semibold text-slate-700 shadow-sm transition active:scale-95"
+          title="Bağlantıyı kopyala"
+        >
+          <span id="prejoin-code-badge">---</span>
+          <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <rect x="9" y="9" width="13" height="13" rx="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-12">
+      <!-- Sol: Kamera Önizleme -->
+      <div class="w-full lg:w-[58%] space-y-3">
+        <div class="relative aspect-video w-full rounded-3xl overflow-hidden bg-[#161920] shadow-2xl shadow-slate-900/15 border border-slate-200/80">
+          <video
+            id="prejoin-video"
+            autoplay
+            playsinline
+            muted
+            class="w-full h-full object-cover video-mirror"
+          ></video>
+
+          <!-- Kamera kapalıyken gösterilen avatar -->
+          <div id="prejoin-cam-off-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-[#161920] text-white gap-3">
+            <div id="prejoin-avatar" class="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-blue-600 flex items-center justify-center text-2xl sm:text-3xl font-bold shadow-lg">
+              ?
+            </div>
+            <p id="prejoin-cam-status" class="text-xs sm:text-sm text-slate-300 font-medium">Kamera kapalı</p>
+          </div>
+
+          <!-- Üst Mikrofon Ses Seviye Göstergesi -->
+          <div class="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/55 backdrop-blur-md text-white text-xs font-medium">
+              <div class="flex items-end gap-0.5 h-3.5 w-4" id="prejoin-audio-bars">
+                <span class="w-1 bg-emerald-400 rounded-full h-1 transition-all duration-75"></span>
+                <span class="w-1 bg-emerald-400 rounded-full h-1 transition-all duration-75"></span>
+                <span class="w-1 bg-emerald-400 rounded-full h-1 transition-all duration-75"></span>
+              </div>
+              <span id="prejoin-device-pill">Hazır</span>
+            </div>
+          </div>
+
+          <!-- Alt Mikrofon & Kamera Kontrolleri -->
+          <div class="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-3">
+            <button
+              id="prejoin-btn-mic"
+              onclick="toggleMic()"
+              class="w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white border border-white/25 backdrop-blur-md shadow-lg transition active:scale-95 bg-black/50 hover:bg-black/70"
+              title="Mikrofonu Aç / Kapat"
+            ></button>
+            <button
+              id="prejoin-btn-cam"
+              onclick="toggleCam()"
+              class="w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white border border-white/25 backdrop-blur-md shadow-lg transition active:scale-95 bg-black/50 hover:bg-black/70"
+              title="Kamerayı Aç / Kapat"
+            ></button>
+          </div>
+        </div>
+
+        <p id="prejoin-media-hint" class="text-center text-xs text-slate-500">
+          Kamera veya mikrofon erişiminiz yoksa da ses/görüntü kapalı olarak toplantıya katılabilirsiniz.
+        </p>
+      </div>
+
+      <!-- Sağ: Kullanıcı Adı & Bekleme Durumu -->
+      <div class="w-full lg:w-[42%] max-w-md bg-white rounded-3xl border border-slate-200 shadow-xl shadow-slate-900/5 p-6 sm:p-8 space-y-6">
+        <!-- Normal Giriş Formu -->
+        <div id="prejoin-panel-form" class="space-y-5">
+          <div class="text-center space-y-2">
+            <span id="prejoin-role-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+              Toplantı Odası
+            </span>
+            <h2 id="prejoin-heading" class="font-display text-2xl font-bold text-slate-900">Katılmaya hazır mısınız?</h2>
+            <p id="prejoin-subheading" class="text-xs sm:text-sm text-slate-500">
+              Oda adresi: <span id="prejoin-url-preview" class="font-mono text-slate-700"></span>
+            </p>
+          </div>
+
+          <div>
+            <label for="prejoin-username" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+              Adınız (Kullanıcı Adı)
+            </label>
+            <input
+              id="prejoin-username"
+              type="text"
+              maxlength="32"
+              placeholder="Adınızı yazın..."
+              class="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 font-medium placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 transition"
+            />
+          </div>
+
+          <!-- Durum/Hata kutusu -->
+          <div id="prejoin-alert-box" class="hidden rounded-xl p-3.5 text-xs sm:text-sm border"></div>
+
+          <div class="space-y-2.5">
+            <button
+              id="prejoin-primary-btn"
+              onclick="submitPrejoinPrimary()"
+              class="w-full py-3.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm sm:text-base shadow-lg shadow-blue-600/20 transition active:scale-[0.98]"
+            >
+              Katılma İsteği Gönder
+            </button>
+
+            <button
+              id="prejoin-secondary-btn"
+              onclick="submitPrejoinSecondary()"
+              class="w-full py-3 px-5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-semibold text-xs sm:text-sm transition active:scale-[0.98]"
+            >
+              Bu Kodla Toplantı Başlat (Sahip Ol)
+            </button>
+          </div>
+
+          <button
+            onclick="cancelPrejoinAndGoHome()"
+            class="w-full text-center text-xs font-medium text-slate-400 hover:text-slate-600 transition"
+          >
+            ← Ana sayfaya dön
+          </button>
+        </div>
+
+        <!-- Onay Bekleniyor Paneli -->
+        <div id="prejoin-panel-waiting" class="hidden text-center space-y-6 py-4">
+          <div class="relative w-20 h-20 mx-auto radar-ring flex items-center justify-center rounded-full bg-blue-50 text-blue-600">
+            <svg class="w-9 h-9 relative z-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+          </div>
+          <div class="space-y-2">
+            <h2 id="waiting-title" class="font-display text-xl font-bold text-slate-900">Onay bekleniyor...</h2>
+            <p id="waiting-desc" class="text-sm text-slate-500">
+              Arama sahibi isteğinizi kabul ettiğinde toplantıya otomatik olarak alınacaksınız.
+            </p>
+          </div>
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 text-slate-600 text-xs font-mono">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="waiting-status-pill">Bağlanıyor...</span>
+          </div>
+          <button
+            onclick="cancelWaitingRequest()"
+            class="w-full py-3 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm transition"
+          >
+            İsteği İptal Et
+          </button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 3. AKTİF TOPLANTI ODASI (MEETING ROOM)                                -->
+  <!-- ===================================================================== -->
+  <div id="view-meeting" class="hidden meeting-viewport bg-meet-dark text-white flex flex-col overflow-hidden relative">
+    <!-- Uçan Emoji Tepkileri Katmanı -->
+    <div id="reactions-layer" class="fixed inset-0 pointer-events-none z-30 overflow-hidden"></div>
+
+    <!-- Üst Bilgi Barı (Mobil & Masaüstü kompakt) -->
+    <div class="h-12 sm:h-14 px-3 sm:px-5 flex items-center justify-between gap-2 border-b border-white/5 shrink-0 z-20">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-emerald-500 flex items-center justify-center shrink-0">
+          <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <rect x="2" y="6" width="14" height="12" rx="3" />
+            <path d="M16 10l6-3.5v11L16 14" />
+          </svg>
+        </div>
+        <span class="font-display font-bold text-sm sm:text-base truncate">Data Meet</span>
+        <span id="meeting-role-pill" class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-white/10 text-blue-200">
+          Katılımcı
+        </span>
+        <span id="meeting-locked-pill" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+          🔒 Kilitli
+        </span>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="meeting-conn-status" class="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium px-2.5 py-1 rounded-full bg-emerald-500/10">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          P2P Bağlı
+        </span>
+        <button
+          onclick="copyCurrentRoomLink()"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] sm:text-xs font-mono text-slate-200 transition active:scale-95"
+          title="Toplantı linkini kopyala"
+        >
+          <span id="meeting-top-code">---</span>
+          <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Ana Sahne (Video Alanı + Sağ Yan Panel) -->
+    <div class="flex-1 flex min-h-0 overflow-hidden relative">
+      <!-- Video Izgarası Kapsayıcı -->
+      <main class="flex-1 min-w-0 min-h-0 p-2 sm:p-4 flex flex-col relative overflow-hidden">
+        <!-- Host için Anlık Giriş İsteği Bildirim Kartları -->
+        <div
+          id="host-admission-popups"
+          class="absolute top-3 right-3 sm:top-5 sm:right-5 z-30 flex flex-col gap-2.5 w-[calc(100%-1.5rem)] max-w-xs pointer-events-none"
+        ></div>
+
+        <!-- Video Grid -->
+        <div id="video-stage" class="flex-1 min-h-0 w-full flex flex-col sm:flex-row gap-2 sm:gap-3 overflow-hidden">
+          <!-- Sabitlenmiş / Ekran Paylaşım Spotlight alanı (aktifse gösterilir) -->
+          <div id="spotlight-container" class="hidden flex-1 min-w-0 min-h-0 rounded-2xl overflow-hidden bg-black relative"></div>
+
+          <!-- Katılımcı Tile Izgarası -->
+          <div id="video-grid" class="flex-1 min-w-0 min-h-0 grid gap-2 sm:gap-3 auto-rows-fr"></div>
+        </div>
+      </main>
+
+      <!-- Sağ Yan Panel (Sohbet / Katılımcılar / Bilgi / Ayarlar) -->
+      <aside
+        id="side-drawer"
+        class="hidden fixed inset-0 sm:static sm:inset-auto w-full sm:w-[340px] lg:w-[370px] bg-meet-surface sm:border-l border-white/10 flex flex-col z-40 shrink-0 animate-slide-in"
+      >
+        <div class="h-14 px-4 border-b border-white/10 flex items-center justify-between shrink-0">
+          <h3 id="drawer-title" class="font-display font-bold text-base text-white">Katılımcılar</h3>
+          <button
+            onclick="toggleDrawer(null)"
+            class="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center text-slate-300 transition"
+            title="Paneli kapat"
+          >
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Sekme İçerikleri -->
+        <div class="flex-1 min-h-0 overflow-y-auto">
+          <!-- 1. Katılımcılar Sekmesi -->
+          <div id="drawer-people" class="hidden p-4 space-y-5">
+            <!-- Host: Toplantı Kilidi & Tümünü Kabul Et -->
+            <div id="host-people-controls" class="hidden space-y-3">
+              <label class="flex items-center justify-between p-3 rounded-xl bg-meet-elevated border border-white/5 cursor-pointer">
+                <div>
+                  <p class="text-sm font-semibold text-white">Katılımları Kilitle</p>
+                  <p class="text-[11px] text-slate-400">Yeni istekleri otomatik bekletir</p>
+                </div>
+                <input id="toggle-room-lock" type="checkbox" onchange="toggleRoomLock(this.checked)" class="w-5 h-5 accent-blue-500 rounded cursor-pointer" />
+              </label>
+
+              <!-- Bekleyenler Listesi -->
+              <div id="waiting-list-section" class="hidden space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold uppercase tracking-wider text-amber-400">
+                    Bekleyenler (<span id="waiting-count">0</span>)
+                  </span>
+                  <button
+                    onclick="admitAllWaiting()"
+                    class="text-xs font-semibold text-blue-400 hover:text-blue-300 transition"
+                  >
+                    Tümünü Kabul Et
+                  </button>
+                </div>
+                <div id="waiting-list-container" class="space-y-2"></div>
+              </div>
+            </div>
+
+            <!-- Aktif Katılımcılar Listesi -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Toplantıda (<span id="people-count">1</span>)
+                </span>
+              </div>
+              <div id="participants-list-container" class="space-y-1.5"></div>
+            </div>
+          </div>
+
+          <!-- 2. Sohbet Sekmesi -->
+          <div id="drawer-chat" class="hidden h-full flex flex-col">
+            <div class="px-4 py-2.5 bg-white/5 border-b border-white/5 text-[11px] text-slate-400 text-center">
+              Mesajlar doğrudan katılımcılar arasında iletilir, sunucuda saklanmaz.
+            </div>
+            <div id="chat-messages-container" class="flex-1 min-h-0 overflow-y-auto p-4 space-y-3"></div>
+            <form onsubmit="handleChatSubmit(event)" class="p-3 border-t border-white/10 bg-meet-elevated/60 shrink-0">
+              <div class="flex items-center gap-2 bg-meet-dark border border-white/15 rounded-2xl px-3 py-1.5 focus-within:border-blue-500 transition">
+                <input
+                  id="chat-input"
+                  type="text"
+                  maxlength="500"
+                  placeholder="Herkese mesaj gönder..."
+                  autocomplete="off"
+                  class="flex-1 bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none py-1.5"
+                />
+                <button
+                  type="submit"
+                  class="w-9 h-9 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center transition active:scale-95 shrink-0"
+                  title="Gönder"
+                >
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <path d="M22 2L11 13" />
+                    <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+                  </svg>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- 3. Toplantı Bilgisi Sekmesi -->
+          <div id="drawer-info" class="hidden p-4 space-y-4">
+            <div class="p-4 rounded-2xl bg-meet-elevated border border-white/10 space-y-3">
+              <h4 class="font-semibold text-sm text-white">Katılım Bilgileri</h4>
+              <p class="text-xs text-slate-400">
+                Davet etmek istediğiniz kişilerle aşağıdaki bağlantıyı veya oda kodunu paylaşın. Onayınız olmadan giriş yapamazlar.
+              </p>
+              <div class="p-3 rounded-xl bg-meet-dark border border-white/10 font-mono text-xs text-blue-300 break-all" id="info-share-url"></div>
+              <button
+                onclick="copyCurrentRoomLink()"
+                class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition active:scale-95"
+              >
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+                Bağlantıyı Kopyala
+              </button>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-meet-elevated border border-white/10 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-slate-400">Oda Kodu</span>
+                <span id="info-room-code" class="text-xs font-mono font-semibold text-white">---</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-slate-400">Rolünüz</span>
+                <span id="info-role-label" class="text-xs font-semibold text-blue-300">---</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-slate-400">Aktarım</span>
+                <span class="text-xs font-semibold text-emerald-400">Doğrudan WebRTC (P2P)</span>
+              </div>
+            </div>
+
+            <button
+              onclick="openVercelModal()"
+              class="w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 transition"
+            >
+              ▲ Vercel Yönlendirme (`vercel.json`) Rehberini Aç
+            </button>
+          </div>
+
+          <!-- 4. Ayarlar Sekmesi -->
+          <div id="drawer-settings" class="hidden p-4 space-y-5">
+            <div class="space-y-2">
+              <label for="select-audio-in" class="block text-xs font-semibold text-slate-300">Mikrofon</label>
+              <select
+                id="select-audio-in"
+                onchange="switchMediaDevice('audio', this.value)"
+                class="w-full px-3 py-2.5 rounded-xl bg-meet-elevated border border-white/15 text-xs text-white focus:outline-none focus:border-blue-500"
+              ></select>
+            </div>
+
+            <div class="space-y-2">
+              <label for="select-video-in" class="block text-xs font-semibold text-slate-300">Kamera</label>
+              <select
+                id="select-video-in"
+                onchange="switchMediaDevice('video', this.value)"
+                class="w-full px-3 py-2.5 rounded-xl bg-meet-elevated border border-white/15 text-xs text-white focus:outline-none focus:border-blue-500"
+              ></select>
+            </div>
+
+            <div class="space-y-3 pt-2 border-t border-white/10">
+              <label class="flex items-center justify-between p-3 rounded-xl bg-meet-elevated border border-white/5 cursor-pointer">
+                <span class="text-xs font-medium text-white">Kendi kameramı aynala</span>
+                <input id="setting-mirror" type="checkbox" checked onchange="toggleMirrorSetting(this.checked)" class="w-4 h-4 accent-blue-500" />
+              </label>
+
+              <label class="flex items-center justify-between p-3 rounded-xl bg-meet-elevated border border-white/5 cursor-pointer">
+                <span class="text-xs font-medium text-white">Bildirim sesleri</span>
+                <input id="setting-sound" type="checkbox" checked onchange="state.soundEnabled = this.checked" class="w-4 h-4 accent-blue-500" />
+              </label>
+            </div>
+
+            <div class="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-[11px] text-blue-200 leading-relaxed">
+              <strong>Kısayollar:</strong> Mikrofon için <kbd class="px-1.5 py-0.5 rounded bg-white/10">M</kbd>,
+              Kamera için <kbd class="px-1.5 py-0.5 rounded bg-white/10">V</kbd> tuşlarını kullanabilirsiniz.
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Alt Kontrol Çubuğu -->
+    <footer class="px-2 sm:px-5 py-2.5 sm:py-3.5 bg-meet-dark border-t border-white/5 flex items-center justify-between gap-2 shrink-0 z-20 relative">
+      <!-- Sol: Saat & Oda Kodu -->
+      <div class="hidden lg:flex items-center gap-3 min-w-[190px] text-sm text-slate-300 font-medium tabular-nums">
+        <span id="meeting-clock">--:--</span>
+        <span class="text-slate-600">|</span>
+        <span id="meeting-bottom-code" class="font-mono text-xs text-slate-200">---</span>
+      </div>
+
+      <!-- Orta: Temel Toplantı Kontrolleri -->
+      <div class="flex items-center justify-center gap-1.5 sm:gap-2.5 flex-1 flex-wrap sm:flex-nowrap">
+        <button
+          id="ctrl-mic"
+          onclick="toggleMic()"
+          class="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition active:scale-95 bg-meet-elevated hover:bg-slate-600 text-white"
+          title="Mikrofon (M)"
+        ></button>
+
+        <button
+          id="ctrl-cam"
+          onclick="toggleCam()"
+          class="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition active:scale-95 bg-meet-elevated hover:bg-slate-600 text-white"
+          title="Kamera (V)"
+        ></button>
+
+        <button
+          id="ctrl-screen"
+          onclick="toggleScreenShare()"
+          class="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition active:scale-95 bg-meet-elevated hover:bg-slate-600 text-white"
+          title="Ekran Paylaş"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2" />
+            <path d="M8 21h8M12 17v4M12 13V7M9 10l3-3 3 3" />
+          </svg>
+        </button>
+
+        <button
+          id="ctrl-hand"
+          onclick="toggleHandRaise()"
+          class="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition active:scale-95 bg-meet-elevated hover:bg-slate-600 text-white"
+          title="El Kaldır"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0" />
+            <path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2" />
+            <path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8" />
+            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+          </svg>
+        </button>
+
+        <!-- Tepki Gönderme Popover -->
+        <div class="relative">
+          <button
+            id="ctrl-react"
+            onclick="toggleReactionsBar()"
+            class="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition active:scale-95 bg-meet-elevated hover:bg-slate-600 text-white"
+            title="Tepki Gönder"
+          >
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+              <line x1="9" y1="9" x2="9.01" y2="9" />
+              <line x1="15" y1="9" x2="15.01" y2="9" />
+            </svg>
+          </button>
+
+          <div
+            id="reactions-popover"
+            class="hidden absolute bottom-14 left-1/2 -translate-x-1/2 bg-meet-elevated border border-white/15 rounded-2xl shadow-2xl px-2 py-1.5 flex items-center gap-1 z-40"
+          >
+            <button onclick="sendReaction('👏')" class="w-9 h-9 rounded-xl hover:bg-white/10 text-lg transition active:scale-125">👏</button>
+            <button onclick="sendReaction('❤️')" class="w-9 h-9 rounded-xl hover:bg-white/10 text-lg transition active:scale-125">❤️</button>
+            <button onclick="sendReaction('👍')" class="w-9 h-9 rounded-xl hover:bg-white/10 text-lg transition active:scale-125">👍</button>
+            <button onclick="sendReaction('😂')" class="w-9 h-9 rounded-xl hover:bg-white/10 text-lg transition active:scale-125">😂</button>
+            <button onclick="sendReaction('🎉')" class="w-9 h-9 rounded-xl hover:bg-white/10 text-lg transition active:scale-125">🎉</button>
+            <button onclick="sendReaction('🔥')" class="w-9 h-9 rounded-xl hover:bg-white/10 text-lg transition active:scale-125">🔥</button>
+          </div>
+        </div>
+
+        <!-- Ayrıl / Bitir -->
+        <button
+          onclick="promptLeaveMeeting()"
+          class="h-11 sm:h-12 px-4 sm:px-6 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center gap-2 transition active:scale-95 shadow-lg shadow-red-600/25"
+          title="Toplantıdan Ayrıl"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
+            <line x1="23" y1="1" x2="1" y2="23" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Sağ: Yan Panel Butonları -->
+      <div class="flex items-center justify-end gap-1 sm:gap-1.5 lg:min-w-[190px]">
+        <button
+          id="tab-btn-info"
+          onclick="toggleDrawer('info')"
+          class="hidden sm:flex w-10 h-10 rounded-full hover:bg-white/10 items-center justify-center text-slate-300 transition"
+          title="Toplantı Bilgileri"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+        </button>
+
+        <button
+          id="tab-btn-people"
+          onclick="toggleDrawer('people')"
+          class="relative w-10 h-10 rounded-full hover:bg-white/10 flex items-center justify-center text-slate-300 transition"
+          title="Katılımcılar"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </svg>
+          <span id="badge-people-count" class="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-slate-600 text-[10px] font-bold text-white flex items-center justify-center">1</span>
+        </button>
+
+        <button
+          id="tab-btn-chat"
+          onclick="toggleDrawer('chat')"
+          class="relative w-10 h-10 rounded-full hover:bg-white/10 flex items-center justify-center text-slate-300 transition"
+          title="Sohbet"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span id="badge-unread-chat" class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-500 text-[10px] font-bold text-white flex items-center justify-center">0</span>
+        </button>
+
+        <button
+          id="tab-btn-settings"
+          onclick="toggleDrawer('settings')"
+          class="w-10 h-10 rounded-full hover:bg-white/10 flex items-center justify-center text-slate-300 transition"
+          title="Ayarlar"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 4. TOAST BİLDİRİMLERİ & ÖZEL MODALLAR (alert/confirm KULLANILMAZ)     -->
+  <!-- ===================================================================== -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col items-center gap-2 pointer-events-none w-full max-w-md px-4"></div>
+
+  <!-- Genel Onay Modalı -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-[90] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-white text-slate-900 rounded-2xl shadow-2xl p-6 space-y-4 animate-fade-pop">
+      <h3 id="confirm-title" class="font-display font-bold text-lg">Emin misiniz?</h3>
+      <p id="confirm-desc" class="text-sm text-slate-600 leading-relaxed"></p>
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button
+          onclick="closeConfirmModal()"
+          class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition"
+        >
+          Vazgeç
+        </button>
+        <button
+          id="confirm-action-btn"
+          class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition active:scale-95"
+        >
+          Onayla
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vercel Kurulum Rehberi Modalı -->
+  <div id="vercel-modal" class="hidden fixed inset-0 z-[95] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-white text-slate-900 rounded-3xl shadow-2xl overflow-hidden animate-fade-pop">
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 19.777h20L12 2z"/></svg>
+          <h3 class="font-display font-bold text-base">Vercel'de `/asd-asd-asd` Yönlendirmesi</h3>
+        </div>
+        <button onclick="closeVercelModal()" class="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center">✕</button>
+      </div>
+      <div class="p-6 space-y-4 text-sm text-slate-600">
+        <p>
+          Bu tek dosyayı Vercel'e <code class="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-900">index.html</code> olarak yükleyin.
+          Doğrudan <code class="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-900">datameet.vercel.app/asd-asd-asd</code> linklerinin 404 vermemesi için aynı klasöre şu <strong>vercel.json</strong> dosyasını ekleyin:
+        </p>
+
+        <div class="relative bg-slate-900 rounded-xl p-4 font-mono text-xs text-emerald-300 overflow-x-auto">
+          <pre id="vercel-json-code">{
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}</pre>
+          <button
+            onclick="copyVercelConfig()"
+            class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-sans font-semibold transition"
+          >
+            Kopyala
+          </button>
+        </div>
+
+        <ul class="text-xs text-slate-500 space-y-1.5 list-disc list-inside">
+          <li>Herhangi bir Node.js sunucusu, veritabanı veya ortam değişkeni (.env) gerekmez.</li>
+          <li>WebRTC bağlantıları PeerJS açık sinyalleşme sunucusu ve Google STUN sunucuları üzerinden doğrudan tarayıcılar arasında kurulur.</li>
+          <li>Yerel önizleme ortamlarında da <strong>#/asd-asd-asd</strong> hash yönlendirmesi otomatik yedek olarak çalışır.</li>
+        </ul>
+
+        <button onclick="closeVercelModal()" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold transition">
+          Anladım
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- UYGULAMA MANTIĞI (JavaScript)                                         -->
+  <!-- ===================================================================== -->
+  <script>
+    'use strict';
+
+    /* --------------------------------------------------------------------- */
+    /* 1. SABİTLER & MERKEZİ DURUM (STATE)                                   */
+    /* --------------------------------------------------------------------- */
+    const HOST_ID_PREFIX = 'datameet-v1-';
+    const HOST_ID_SUFFIX = '-host';
+    const AVATAR_COLORS = [
+      'from-blue-600 to-indigo-600',
+      'from-emerald-600 to-teal-600',
+      'from-violet-600 to-purple-600',
+      'from-rose-600 to-pink-600',
+      'from-amber-500 to-orange-600',
+      'from-cyan-600 to-sky-600',
+    ];
+
+    // SVG ikon şablonları
+    const ICONS = {
+      micOn: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>`,
+      micOff: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>`,
+      camOn: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>`,
+      camOff: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`,
+      pin: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`,
+      crown: `<svg class="w-3.5 h-3.5 text-amber-400" viewBox="0 0 24 24" fill="currentColor"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>`,
+      hand: `<span class="text-xs leading-none">✋</span>`,
+    };
+
+    const state = {
+      view: 'home', // 'home' | 'prejoin' | 'meeting'
+      role: null, // 'host' | 'guest'
+      roomCode: '',
+      username: '',
+      avatarColor: AVATAR_COLORS[0],
+      myPeerId: '',
+      hostPeerId: '',
+
+      // Medya durumları
+      localStream: null,       // Gönderilen aktif MediaStream (fallback veya gerçek)
+      realVideoTrack: null,    // Kameradan gelen gerçek video izi
+      realAudioTrack: null,    // Mikrofondan gelen gerçek ses izi
+      screenStream: null,      // Ekran paylaşım akışı
+      dummyVideoTrack: null,   // Kamera yokken SDP uyumu için sahte iz
+      dummyAudioTrack: null,   // Mikrofon yokken SDP uyumu için sahte iz
+      micOn: true,
+      camOn: true,
+      isScreenSharing: false,
+      mirrorLocal: true,
+      soundEnabled: true,
+      handRaised: false,
+      isLocked: false,
+
+      // UI durumları
+      activeDrawer: null, // 'people' | 'chat' | 'info' | 'settings' | null
+      pinnedPeerId: null,
+      unreadChat: 0,
+      chatMessages: [],
+
+      // PeerJS & Ağ yapıları
+      peer: null,
+      hostDataConn: null,           // Misafirin Host'a açtığı DataConnection
+      guestDataConns: new Map(),    // Host'un misafirlere tuttuğu DataConnection'lar
+      mediaConns: new Map(),        // peerId -> MediaConnection
+      participants: new Map(),      // peerId -> { peerId, name, avatarColor, isHost, micOn, camOn, handRaised, isScreenSharing, stream }
+      waitingList: new Map(),       // Host için: peerId -> { peerId, name, avatarColor, conn, timestamp }
+      pendingCalls: new Map(),      // Onay bilgisi gelmeden ulaşan çağrılar (race condition önlemi)
+      heartbeatTimer: null,
+      lastPong: new Map(),
+
+      // Ses analizi (konuşma tespiti)
+      audioCtx: null,
+      audioAnalyzers: new Map(), // peerId -> { analyser, data, source }
+      audioMonitorRaf: null,
+      confirmCallback: null,
+    };
+
+    /* --------------------------------------------------------------------- */
+    /* 2. YARDIMCI FONKSİYONLAR (GÜVENLİK, URL, PANO, SES)                   */
+    /* --------------------------------------------------------------------- */
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getInitials(name) {
+      const cleaned = (name || '?').trim();
+      const parts = cleaned.split(/\s+/);
+      if (parts.length >= 2) {
+        return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+      }
+      return cleaned.slice(0, 2).toUpperCase();
+    }
+
+    function pickAvatarColor(seedText) {
+      let hash = 0;
+      const text = seedText || String(Math.random());
+      for (let i = 0; i < text.length; i++) {
+        hash = text.charCodeAt(i) + ((hash << 5) - hash);
+      }
+      return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+    }
+
+    function generateRoomCode() {
+      const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+      const chunk = (n) => {
+        let out = '';
+        for (let i = 0; i < n; i++) out += chars[Math.floor(Math.random() * chars.length)];
+        return out;
+      };
+      return `${chunk(3)}-${chunk(3)}-${chunk(3)}`;
+    }
+
+    // URL veya serbest metinden oda kodu ayıklar (örn: https://datameet.vercel.app/asd-asd-asd -> asd-asd-asd)
+    function parseRoomCodeInput(raw) {
+      if (!raw) return '';
+      let text = raw.trim();
+      // Tam URL ise pathname veya hash kısmını al
+      try {
+        if (text.includes('://')) {
+          const u = new URL(text);
+          const q = u.searchParams.get('room');
+          if (q) text = q;
+          else if (u.hash && u.hash.length > 2) text = u.hash.replace(/^#\/?/, '');
+          else text = u.pathname;
+        }
+      } catch (_) {}
+
+      text = text.replace(/^#\/?/, '').replace(/^\/+|\/+$/g, '').split('?')[0].trim().toLowerCase();
+      // Yalnızca güvenli karakterler
+      text = text.replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+      return text.slice(0, 40);
+    }
+
+    function getHostPeerId(roomCode) {
+      return `${HOST_ID_PREFIX}${roomCode}${HOST_ID_SUFFIX}`;
+    }
+
+    function buildShareUrl(roomCode) {
+      try {
+        const { protocol, host } = window.location;
+        if (protocol === 'http:' || protocol === 'https:') {
+          return `${protocol}//${host}/${roomCode}`;
+        }
+      } catch (_) {}
+      return `https://datameet.vercel.app/${roomCode}`;
+    }
+
+    // Adres çubuğunu güvenli şekilde günceller (sandboxed iframe'de hata vermemesi için hash fallback)
+    function syncUrlToRoom(roomCode) {
+      try {
+        if (roomCode) {
+          const targetPath = `/${roomCode}`;
+          if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+            window.history.replaceState({ roomCode }, '', targetPath);
+          } else {
+            window.location.hash = `#/${roomCode}`;
+          }
+        } else {
+          if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+            window.history.replaceState({}, '', '/');
+          } else {
+            window.location.hash = '';
+          }
+        }
+      } catch (_) {
+        try {
+          window.location.hash = roomCode ? `#/${roomCode}` : '';
+        } catch (__) {}
+      }
+    }
+
+    // İlk açılışta URL'den oda kodu tespit et (/asd-asd-asd, #/asd-asd-asd veya ?room=asd-asd-asd)
+    function readRoomCodeFromUrl() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const queryRoom = params.get('room');
+        if (queryRoom) return parseRoomCodeInput(queryRoom);
+
+        if (window.location.hash && window.location.hash.length > 2) {
+          const hashCode = parseRoomCodeInput(window.location.hash);
+          if (hashCode) return hashCode;
+        }
+
+        const path = window.location.pathname || '';
+        const cleaned = path.replace(/^\/+|\/+$/g, '');
+        // Tek dosya veya index.html gibi dosya adlarını oda kodu sanma
+        if (
+          cleaned &&
+          !cleaned.endsWith('.html') &&
+          !cleaned.endsWith('.htm') &&
+          !cleaned.includes('.') &&
+          cleaned.length >= 3 &&
+          cleaned.length <= 40
+        ) {
+          return parseRoomCodeInput(cleaned);
+        }
+      } catch (_) {}
+      return '';
+    }
+
+    // Güvenli pano kopyalama (iFrame uyumlu execCommand öncelikli)
+    function copyTextToClipboard(text, successMsg) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) {
+          showToast(successMsg || 'Kopyalandı!', 'success');
+          return;
+        }
+      } catch (_) {}
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast(successMsg || 'Kopyalandı!', 'success'))
+          .catch(() => showToast('Bağlantı kopyalanamadı, lütfen elle seçin.', 'error'));
+      } else {
+        showToast('Bağlantı kopyalanamadı, lütfen elle seçin.', 'error');
+      }
+    }
+
+    function copyCurrentRoomLink() {
+      if (!state.roomCode) return;
+      copyTextToClipboard(buildShareUrl(state.roomCode), 'Toplantı bağlantısı kopyalandı!');
+    }
+
+    function copyVercelConfig() {
+      const code = document.getElementById('vercel-json-code').textContent;
+      copyTextToClipboard(code, 'vercel.json içeriği kopyalandı!');
+    }
+
+    // Toast bildirimi (alert() yerine)
+    function showToast(message, type = 'info', duration = 3500) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const styles = {
+        info: 'bg-slate-900/95 text-white border-white/15',
+        success: 'bg-emerald-600/95 text-white border-emerald-400/30',
+        error: 'bg-red-600/95 text-white border-red-400/30',
+        warning: 'bg-amber-500/95 text-slate-950 border-amber-300/40',
+      };
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-2xl border shadow-2xl backdrop-blur-md text-xs sm:text-sm font-medium max-w-full text-center animate-fade-pop ${styles[type] || styles.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-8px)';
+        setTimeout(() => el.remove(), 260);
+      }, duration);
+    }
+
+    // Özel onay modalı (confirm() yerine)
+    function openConfirmModal(title, desc, btnLabel, btnColorClass, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-desc').textContent = desc;
+      const btn = document.getElementById('confirm-action-btn');
+      btn.textContent = btnLabel || 'Onayla';
+      btn.className = `px-4 py-2 rounded-xl text-sm font-semibold text-white transition active:scale-95 ${btnColorClass || 'bg-red-600 hover:bg-red-700'}`;
+      state.confirmCallback = onConfirm;
+      btn.onclick = () => {
+        const cb = state.confirmCallback;
+        closeConfirmModal();
+        if (cb) cb();
+      };
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirm-modal').classList.add('hidden');
+      state.confirmCallback = null;
+    }
+
+    function openVercelModal() {
+      document.getElementById('vercel-modal').classList.remove('hidden');
+    }
+
+    function closeVercelModal() {
+      document.getElementById('vercel-modal').classList.add('hidden');
+    }
+
+    // Web Audio API ile sentetik hafif bildirim sesleri (dış dosya gerekmez)
+    function ensureAudioContext() {
+      if (!state.audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) {
+          try { state.audioCtx = new Ctx(); } catch (_) {}
+        }
+      }
+      if (state.audioCtx && state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume().catch(() => {});
+      }
+      return state.audioCtx;
+    }
+
+    function playSound(kind) {
+      if (!state.soundEnabled) return;
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+
+      const beep = (freq, startOffset, dur, gainVal = 0.08, type = 'sine') => {
+        try {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
+          gain.gain.setValueAtTime(0.0001, ctx.currentTime + startOffset);
+          gain.gain.exponentialRampToValueAtTime(gainVal, ctx.currentTime + startOffset + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startOffset + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + startOffset);
+          osc.stop(ctx.currentTime + startOffset + dur + 0.02);
+        } catch (_) {}
+      };
+
+      if (kind === 'knock') {
+        beep(523.25, 0, 0.22, 0.09, 'triangle');
+        beep(659.25, 0.14, 0.30, 0.09, 'triangle');
+      } else if (kind === 'join') {
+        beep(440, 0, 0.14, 0.06);
+        beep(587.33, 0.11, 0.22, 0.06);
+      } else if (kind === 'leave') {
+        beep(440, 0, 0.14, 0.05);
+        beep(329.63, 0.12, 0.22, 0.05);
+      } else if (kind === 'chat') {
+        beep(784, 0, 0.10, 0.04, 'sine');
+      } else if (kind === 'hand') {
+        beep(660, 0, 0.12, 0.05);
+        beep(880, 0.09, 0.18, 0.05);
+      }
+    }
+
+    // Saat güncellemesi
+    function updateClocks() {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      const dateStr = now.toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short' });
+      const homeClock = document.getElementById('home-clock');
+      const meetClock = document.getElementById('meeting-clock');
+      if (homeClock) homeClock.textContent = `${timeStr} • ${dateStr}`;
+      if (meetClock) meetClock.textContent = timeStr;
+    }
+
+    /* --------------------------------------------------------------------- */
+    /* 3. GÖRÜNÜM GEÇİŞLERİ                                                  */
+    /* --------------------------------------------------------------------- */
+    function switchView(viewName) {
+      state.view = viewName;
+      document.getElementById('view-home').classList.toggle('hidden', viewName !== 'home');
+      document.getElementById('view-prejoin').classList.toggle('hidden', viewName !== 'prejoin');
+      document.getElementById('view-meeting').classList.toggle('hidden', viewName !== 'meeting');
+    }
+
+    function navigateHome() {
+      cleanupSession();
+      stopLocalMedia();
+      syncUrlToRoom('');
+      switchView('home');
+      document.getElementById('home-room-code').value = '';
+    }
+
+    /* --------------------------------------------------------------------- */
+    /* 4. MEDYA & CİHAZ YÖNETİMİ (Fallback Dummy Stream dahil)               */
+    /* --------------------------------------------------------------------- */
+
+    // Kamera veya mikrofon olmadığında WebRTC'nin sorunsuz el sıkışması için sahte iz üretir
+    function createDummyVideoTrack() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 180;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#161920';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const stream = canvas.captureStream(1);
+      const track = stream.getVideoTracks()[0];
+      track.enabled = false;
+      return track;
+    }
+
+    function createDummyAudioTrack() {
+      const ctx = ensureAudioContext();
+      if (ctx) {
+        const dest = ctx.createMediaStreamDestination();
+        const track = dest.stream.getAudioTracks()[0];
+        if (track) {
+          track.enabled = false;
+          return track;
+        }
+      }
+      return null;
+    }
+
+    async function initLocalMedia() {
+      // Eski akışı temizle
+      if (!state.localStream) {
+        state.localStream = new MediaStream();
+      }
+
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+          state.realVideoTrack = stream.getVideoTracks()[0] || null;
+          state.realAudioTrack = stream.getAudioTracks()[0] || null;
+          state.camOn = !!state.realVideoTrack;
+          state.micOn = !!state.realAudioTrack;
+        } catch (err) {
+          // Kamera+mikrofon birlikte alınamadıysa ayrı ayrı dene
+          try {
+            const aStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            state.realAudioTrack = aStream.getAudioTracks()[0] || null;
+            state.micOn = !!state.realAudioTrack;
+          } catch (_) {
+            state.realAudioTrack = null;
+            state.micOn = false;
+          }
+          try {
+            const vStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+            state.realVideoTrack = vStream.getVideoTracks()[0] || null;
+            state.camOn = !!state.realVideoTrack;
+          } catch (_) {
+            state.realVideoTrack = null;
+            state.camOn = false;
+          }
+        }
+      } else {
+        state.realVideoTrack = null;
+        state.realAudioTrack = null;
+        state.camOn = false;
+        state.micOn = false;
+      }
+
+      // Eksik izler için sahte iz oluştur (WebRTC SDP her iki yönde çalışsın)
+      state.dummyVideoTrack = state.dummyVideoTrack || createDummyVideoTrack();
+      state.dummyAudioTrack = state.dummyAudioTrack || createDummyAudioTrack();
+
+      rebuildLocalStream();
+      attachPrejoinPreview();
+      attachAudioAnalyzer('local', state.localStream);
+      refreshMediaButtons();
+      populateDeviceSelectors();
+
+      const hint = document.getElementById('prejoin-media-hint');
+      const pill = document.getElementById('prejoin-device-pill');
+      if (!state.realVideoTrack && !state.realAudioTrack) {
+        hint.textContent = 'Kamera/mikrofon izni verilmedi veya cihaz bulunamadı. İzleyici/yazılı sohbet modunda yine katılabilirsiniz.';
+        pill.textContent = 'Cihaz yok';
+      } else if (!state.realVideoTrack) {
+        hint.textContent = 'Kamera bulunamadı — yalnızca sesle katılabilirsiniz.';
+        pill.textContent = 'Sadece ses';
+      } else if (!state.realAudioTrack) {
+        hint.textContent = 'Mikrofon bulunamadı — görüntülü olarak katılabilirsiniz.';
+        pill.textContent = 'Sadece kamera';
+      } else {
+        hint.textContent = 'Cihazlarınız hazır. Dilerseniz ses ve görüntüyü kapatıp katılabilirsiniz.';
+        pill.textContent = 'Cihazlar hazır';
+      }
+    }
+
+    function rebuildLocalStream() {
+      const tracks = [];
+      const activeVideo = state.isScreenSharing && state.screenStream
+        ? state.screenStream.getVideoTracks()[0]
+        : (state.realVideoTrack || state.dummyVideoTrack);
+
+      const activeAudio = state.realAudioTrack || state.dummyAudioTrack;
+
+      if (activeVideo) tracks.push(activeVideo);
+      if (activeAudio) tracks.push(activeAudio);
+
+      state.localStream = new MediaStream(tracks);
+    }
+
+    function attachPrejoinPreview() {
+      const videoEl = document.getElementById('prejoin-video');
+      const overlay = document.getElementById('prejoin-cam-off-overlay');
+      if (!videoEl) return;
+
+      if (state.realVideoTrack && state.camOn) {
+        videoEl.srcObject = new MediaStream([state.realVideoTrack]);
+        overlay.classList.add('hidden');
+      } else {
+        videoEl.srcObject = null;
+        overlay.classList.remove('hidden');
+      }
+      updatePrejoinAvatar();
+    }
+
+    function updatePrejoinAvatar() {
+      const name = document.getElementById('prejoin-username').value.trim() || state.username || '?';
+      const avatar = document.getElementById('prejoin-avatar');
+      avatar.textContent = getInitials(name);
+      avatar.className = `w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-br ${pickAvatarColor(name)} flex items-center justify-center text-2xl sm:text-3xl font-bold shadow-lg text-white`;
+    }
+
+    function stopLocalMedia() {
+      if (state.realVideoTrack) { state.realVideoTrack.stop(); state.realVideoTrack = null; }
+      if (state.realAudioTrack) { state.realAudioTrack.stop(); state.realAudioTrack = null; }
+      if (state.screenStream) { state.screenStream.getTracks().forEach((t) => t.stop()); state.screenStream = null; }
+      if (state.dummyVideoTrack) { state.dummyVideoTrack.stop(); state.dummyVideoTrack = null; }
+      if (state.dummyAudioTrack) { state.dummyAudioTrack.stop(); state.dummyAudioTrack = null; }
+      state.isScreenSharing = false;
+      state.localStream = null;
+    }
+
+    async function replaceOutgoingTrack(kind, newTrack) {
+      state.mediaConns.forEach((call) => {
+        try {
+          const pc = call.peerConnection;
+          if (!pc) return;
+          const senders = pc.getSenders ? pc.getSenders() : [];
+          const targetSender = senders.find((s) => s.track && s.track.kind === kind);
+          if (targetSender && newTrack) {
+            targetSender.replaceTrack(newTrack).catch(() => {});
+          }
+        } catch (_) {}
+      });
+    }
+
+    async function toggleMic() {
+      ensureAudioContext();
+      if (!state.realAudioTrack) {
+        // Kullanıcı izin vermeye sonradan karar verdiyse yeniden dene
+        try {
+          const aStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          state.realAudioTrack = aStream.getAudioTracks()[0];
+          state.micOn = true;
+          rebuildLocalStream();
+          await replaceOutgoingTrack('audio', state.realAudioTrack);
+          attachAudioAnalyzer('local', state.localStream);
+          populateDeviceSelectors();
+          showToast('Mikrofon açıldı', 'success');
+        } catch (_) {
+          showToast('Mikrofon erişimi alınamadı.', 'error');
+          return;
+        }
+      } else {
+        state.micOn = !state.micOn;
+        state.realAudioTrack.enabled = state.micOn;
+      }
+
+      refreshMediaButtons();
+      syncLocalParticipantState();
+      broadcastMediaState();
+    }
+
+    async function toggleCam() {
+      if (!state.realVideoTrack && !state.isScreenSharing) {
+        try {
+          const vStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+          state.realVideoTrack = vStream.getVideoTracks()[0];
+          state.camOn = true;
+          rebuildLocalStream();
+          await replaceOutgoingTrack('video', state.realVideoTrack);
+          populateDeviceSelectors();
+          showToast('Kamera açıldı', 'success');
+        } catch (_) {
+          showToast('Kamera erişimi alınamadı.', 'error');
+          return;
+        }
+      } else {
+        state.camOn = !state.camOn;
+        if (state.realVideoTrack) state.realVideoTrack.enabled = state.camOn;
+      }
+
+      attachPrejoinPreview();
+      refreshMediaButtons();
+      syncLocalParticipantState();
+      broadcastMediaState();
+    }
+
+    async function toggleScreenShare() {
+      if (state.isScreenSharing) {
+        stopScreenShare();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        showToast('Bu tarayıcı ekran paylaşımını desteklemiyor.', 'error');
+        return;
+      }
+      try {
+        const sStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { cursor: 'always' },
+          audio: false,
+        });
+        const screenTrack = sStream.getVideoTracks()[0];
+        state.screenStream = sStream;
+        state.isScreenSharing = true;
+
+        screenTrack.onended = () => {
+          stopScreenShare();
+        };
+
+        rebuildLocalStream();
+        await replaceOutgoingTrack('video', screenTrack);
+        state.pinnedPeerId = 'local'; // Ekranı spotlight yap
+        refreshMediaButtons();
+        syncLocalParticipantState();
+        broadcastMediaState();
+        showToast('Ekranınız paylaşılıyor', 'success');
+      } catch (err) {
+        if (err && err.name !== 'NotAllowedError') {
+          showToast('Ekran paylaşımı başlatılamadı.', 'error');
+        }
+      }
+    }
+
+    async function stopScreenShare() {
+      if (!state.isScreenSharing) return;
+      state.isScreenSharing = false;
+      if (state.screenStream) {
+        state.screenStream.getTracks().forEach((t) => t.stop());
+        state.screenStream = null;
+      }
+      rebuildLocalStream();
+      const revertTrack = state.realVideoTrack || state.dummyVideoTrack;
+      if (revertTrack) {
+        revertTrack.enabled = state.camOn && !!state.realVideoTrack;
+        await replaceOutgoingTrack('video', revertTrack);
+      }
+      if (state.pinnedPeerId === 'local') {
+        state.pinnedPeerId = null;
+      }
+      refreshMediaButtons();
+      syncLocalParticipantState();
+      broadcastMediaState();
+      showToast('Ekran paylaşımı durduruldu', 'info');
+    }
+
+    async function populateDeviceSelectors() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const audioSel = document.getElementById('select-audio-in');
+        const videoSel = document.getElementById('select-video-in');
+        const audioDevs = devices.filter((d) => d.kind === 'audioinput');
+        const videoDevs = devices.filter((d) => d.kind === 'videoinput');
+
+        audioSel.innerHTML = audioDevs.length
+          ? audioDevs.map((d, i) => `<option value="${escapeHtml(d.deviceId)}">${escapeHtml(d.label || `Mikrofon ${i + 1}`)}</option>`).join('')
+          : '<option value="">Mikrofon bulunamadı</option>';
+
+        videoSel.innerHTML = videoDevs.length
+          ? videoDevs.map((d, i) => `<option value="${escapeHtml(d.deviceId)}">${escapeHtml(d.label || `Kamera ${i + 1}`)}</option>`).join('')
+          : '<option value="">Kamera bulunamadı</option>';
+
+        if (state.realAudioTrack?.getSettings()?.deviceId) {
+          audioSel.value = state.realAudioTrack.getSettings().deviceId;
+        }
+        if (state.realVideoTrack?.getSettings()?.deviceId) {
+          videoSel.value = state.realVideoTrack.getSettings().deviceId;
+        }
+      } catch (_) {}
+    }
+
+    async function switchMediaDevice(kind, deviceId) {
+      if (!deviceId) return;
+      try {
+        if (kind === 'audio') {
+          const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId } } });
+          const track = s.getAudioTracks()[0];
+          if (state.realAudioTrack) state.realAudioTrack.stop();
+          state.realAudioTrack = track;
+          state.realAudioTrack.enabled = state.micOn;
+          rebuildLocalStream();
+          await replaceOutgoingTrack('audio', track);
+          attachAudioAnalyzer('local', state.localStream);
+          showToast('Mikrofon değiştirildi', 'success');
+        } else {
+          const s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: deviceId } } });
+          const track = s.getVideoTracks()[0];
+          if (state.realVideoTrack) state.realVideoTrack.stop();
+          state.realVideoTrack = track;
+          state.realVideoTrack.enabled = state.camOn;
+          rebuildLocalStream();
+          if (!state.isScreenSharing) {
+            await replaceOutgoingTrack('video', track);
+          }
+          syncLocalParticipantState();
+          showToast('Kamera değiştirildi', 'success');
+        }
+      } catch (_) {
+        showToast('Cihaz değiştirilemedi.', 'error');
+      }
+    }
+
+    function toggleMirrorSetting(enabled) {
+      state.mirrorLocal = enabled;
+      const prejoinVid = document.getElementById('prejoin-video');
+      prejoinVid.classList.toggle('video-mirror', enabled);
+      syncVideoTiles();
+    }
+
+    function refreshMediaButtons() {
+      const preMic = document.getElementById('prejoin-btn-mic');
+      const preCam = document.getElementById('prejoin-btn-cam');
+      const ctrlMic = document.getElementById('ctrl-mic');
+      const ctrlCam = document.getElementById('ctrl-cam');
+      const ctrlScreen = document.getElementById('ctrl-screen');
+      const ctrlHand = document.getElementById('ctrl-hand');
+
+      if (preMic) {
+        preMic.innerHTML = state.micOn ? ICONS.micOn : ICONS.micOff;
+        preMic.className = `w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white border shadow-lg transition active:scale-95 ${
+          state.micOn ? 'bg-black/50 hover:bg-black/70 border-white/25 backdrop-blur-md' : 'bg-red-600 hover:bg-red-500 border-red-400/50'
+        }`;
+      }
+      if (preCam) {
+        preCam.innerHTML = state.camOn ? ICONS.camOn : ICONS.camOff;
+        preCam.className = `w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white border shadow-lg transition active:scale-95 ${
+          state.camOn ? 'bg-black/50 hover:bg-black/70 border-white/25 backdrop-blur-md' : 'bg-red-600 hover:bg-red-500 border-red-400/50'
+        }`;
+      }
+      if (ctrlMic) {
+        ctrlMic.innerHTML = state.micOn ? ICONS.micOn : ICONS.micOff;
+        ctrlMic.className = `w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition active:scale-95 text-white ${
+          state.micOn ? 'bg-meet-elevated hover:bg-slate-600' : 'bg-red-600 hover:bg-red-500'
+        }`;
+      }
+      if (ctrlCam) {
+        ctrlCam.innerHTML = state.camOn ? ICONS.camOn : ICONS.camOff;
+        ctrlCam.className = `w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition active:scale-95 text-white ${
+          state.camOn ? 'bg-meet-elevated hover:bg-slate-600' : 'bg-red-600 hover:bg-red-500'
+        }`;
+      }
+      if (ctrlScreen) {
+        ctrlScreen.className = `w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition active:scale-95 ${
+          state.isScreenSharing ? 'bg-blue-600 hover:bg-blue-500 text-white ring-2 ring-blue-300/60' : 'bg-meet-elevated hover:bg-slate-600 text-white'
+        }`;
+      }
+      if (ctrlHand) {
+        ctrlHand.className = `w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition active:scale-95 ${
+          state.handRaised ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-meet-elevated hover:bg-slate-600 text-white'
+        }`;
+      }
+    }
+
+    // Ses seviyesi analizi (konuşma göstergesi için)
+    function attachAudioAnalyzer(peerKey, stream) {
+      if (!stream || stream.getAudioTracks().length === 0) return;
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+
+      detachAudioAnalyzer(peerKey);
+      try {
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.6;
+        source.connect(analyser);
+        state.audioAnalyzers.set(peerKey, {
+          source,
+          analyser,
+          data: new Uint8Array(analyser.frequencyBinCount),
+        });
+      } catch (_) {}
+    }
+
+    function detachAudioAnalyzer(peerKey) {
+      const entry = state.audioAnalyzers.get(peerKey);
+      if (entry) {
+        try { entry.source.disconnect(); } catch (_) {}
+        state.audioAnalyzers.delete(peerKey);
+      }
+    }
+
+    function startAudioMonitorLoop() {
+      if (state.audioMonitorRaf) cancelAnimationFrame(state.audioMonitorRaf);
+      const tick = () => {
+        state.audioAnalyzers.forEach((entry, key) => {
+          entry.analyser.getByteFrequencyData(entry.data);
+          let sum = 0;
+          for (let i = 0; i < entry.data.length; i++) sum += entry.data[i];
+          const avg = sum / entry.data.length;
+          const isSpeaking = avg > 18;
+
+          if (key === 'local' && state.view === 'prejoin') {
+            const bars = document.querySelectorAll('#prejoin-audio-bars span');
+            bars.forEach((bar, idx) => {
+              const level = state.micOn ? Math.min(100, Math.max(20, avg * (1.8 + idx * 0.45))) : 18;
+              bar.style.height = `${Math.round((level / 100) * 14)}px`;
+              bar.className = `w-1 rounded-full transition-all duration-75 ${state.micOn ? 'bg-emerald-400' : 'bg-slate-500'}`;
+            });
+          } else {
+            const tile = document.querySelector(`[data-tile-id="${key}"]`);
+            if (tile) {
+              const p = key === 'local' ? { micOn: state.micOn } : state.participants.get(key);
+              tile.classList.toggle('tile-speaking', isSpeaking && (!p || p.micOn));
+            }
+          }
+        });
+        state.audioMonitorRaf = requestAnimationFrame(tick);
+      };
+      state.audioMonitorRaf = requestAnimationFrame(tick);
+    }
+
+    /* --------------------------------------------------------------------- */
+    /* 5. ANA SAYFA & LOBİ AKIŞLARI                                          */
+    /* --------------------------------------------------------------------- */
+    function handleCreateNewMeeting() {
+      const nameInput = document.getElementById('home-username');
+      const name = nameInput.value.trim();
+      const errBox = document.getElementById('home-error-text');
+
+      if (!name) {
+        errBox.textContent = 'Lütfen önce görünecek adınızı yazın.';
+        errBox.classList.remove('hidden');
+        nameInput.focus();
+        return;
+      }
+      errBox.classList.add('hidden');
+      saveUsername(name);
+      const code = generateRoomCode();
+      enterPrejoin(code, 'host');
+    }
+
+    function handleHomeJoinClick() {
+      const nameInput = document.getElementById('home-username');
+      const codeInput = document.getElementById('home-room-code');
+      const errBox = document.getElementById('home-error-text');
+
+      const name = nameInput.value.trim();
+      const code = parseRoomCodeInput(codeInput.value);
+
+      if (!name) {
+        errBox.textContent = 'Lütfen önce görünecek adınızı yazın.';
+        errBox.classList.remove('hidden');
+        nameInput.focus();
+        return;
+      }
+      if (!code || code.length < 3) {
+        errBox.textContent = 'Lütfen geçerli bir toplantı kodu veya bağlantısı girin (örn: asd-asd-asd).';
+        errBox.classList.remove('hidden');
+        codeInput.focus();
+        return;
+      }
+      errBox.classList.add('hidden');
+      saveUsername(name);
+      enterPrejoin(code, 'guest');
+    }
+
+    function saveUsername(name) {
+      state.username = name;
+      state.avatarColor = pickAvatarColor(name);
+      try { localStorage.setItem('datameet_username', name); } catch (_) {}
+    }
+
+    function enterPrejoin(roomCode, suggestedRole) {
+      state.roomCode = roomCode;
+      state.hostPeerId = getHostPeerId(roomCode);
+      state.role = suggestedRole;
+      syncUrlToRoom(roomCode);
+
+      document.getElementById('prejoin-code-badge').textContent = roomCode;
+      document.getElementById('prejoin-url-preview').textContent = buildShareUrl(roomCode);
+      document.getElementById('prejoin-username').value = state.username || '';
+      document.getElementById('prejoin-alert-box').classList.add('hidden');
+      document.getElementById('prejoin-panel-form').classList.remove('hidden');
+      document.getElementById('prejoin-panel-waiting').classList.add('hidden');
+
+      configurePrejoinButtons(suggestedRole);
+      switchView('prejoin');
+      initLocalMedia();
+    }
+
+    function configurePrejoinButtons(role) {
+      const badge = document.getElementById('prejoin-role-badge');
+      const heading = document.getElementById('prejoin-heading');
+      const primaryBtn = document.getElementById('prejoin-primary-btn');
+      const secondaryBtn = document.getElementById('prejoin-secondary-btn');
+
+      if (role === 'host') {
+        badge.textContent = '👑 Arama Sahibi Modu';
+        badge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200';
+        heading.textContent = 'Toplantıyı başlatmaya hazır mısınız?';
+        primaryBtn.textContent = 'Toplantıyı Başlat';
+        secondaryBtn.textContent = 'Bu Odaya Misafir Olarak Katıl';
+      } else {
+        badge.textContent = '🔒 Onaylı Katılım';
+        badge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-100';
+        heading.textContent = 'Katılmaya hazır mısınız?';
+        primaryBtn.textContent = 'Katılma İsteği Gönder';
+        secondaryBtn.textContent = 'Oda Yoksa Bu Kodla Başlat (Sahip Ol)';
+      }
+    }
+
+    function showPrejoinAlert(message, type = 'error') {
+      const box = document.getElementById('prejoin-alert-box');
+      const styles = {
+        error: 'bg-red-50 border-red-200 text-red-700',
+        warning: 'bg-amber-50 border-amber-200 text-amber-800',
+        info: 'bg-blue-50 border-blue-200 text-blue-700',
+      };
+      box.className = `rounded-xl p-3.5 text-xs sm:text-sm border ${styles[type] || styles.error}`;
+      box.textContent = message;
+      box.classList.remove('hidden');
+    }
+
+    function submitPrejoinPrimary() {
+      const nameInput = document.getElementById('prejoin-username');
+      const name = nameInput.value.trim();
+      if (!name) {
+        showPrejoinAlert('Lütfen adınızı yazın.', 'error');
+        nameInput.focus();
+        return;
+      }
+      saveUsername(name);
+      document.getElementById('prejoin-alert-box').classList.add('hidden');
+      ensureAudioContext();
+
+      if (state.role === 'host') {
+        startHostRoom();
+      } else {
+        requestToJoinRoom();
+      }
+    }
+
+    function submitPrejoinSecondary() {
+      state.role = state.role === 'host' ? 'guest' : 'host';
+      configurePrejoinButtons(state.role);
+      submitPrejoinPrimary();
+    }
+
+    function cancelPrejoinAndGoHome() {
+      cleanupSession();
+      stopLocalMedia();
+      syncUrlToRoom('');
+      switchView('home');
+    }
+
+    function cancelWaitingRequest() {
+      cleanupSession();
+      document.getElementById('prejoin-panel-waiting').classList.add('hidden');
+      document.getElementById('prejoin-panel-form').classList.remove('hidden');
+      showPrejoinAlert('Katılma isteği iptal edildi.', 'info');
+    }
+
+    /* --------------------------------------------------------------------- */
+    /* 6. PEERJS & WEBRTC SİNYALLEŞME (SUNUCUSUZ MİMARİ)                     */
+    /* --------------------------------------------------------------------- */
+    function createPeerInstance(peerId) {
+      if (typeof Peer === 'undefined') {
+        throw new Error('PeerJS kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edin.');
+      }
+      const config = {
+        debug: 1,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun2.l.google.com:19302' },
+            { urls: 'stun:stun3.l.google.com:19302' },
+          ],
+        },
+      };
+      return peerId ? new Peer(peerId, config) : new Peer(config);
+    }
+
+    /* --- HOST AKIŞI --- */
+    function startHostRoom() {
+      cleanupSession();
+      document.getElementById('prejoin-panel-form').classList.add('hidden');
+      document.getElementById('prejoin-panel-waiting').classList.remove('hidden');
+      document.getElementById('waiting-title').textContent = 'Toplantı odası açılıyor...';
+      document.getElementById('waiting-desc').textContent = 'Sunucusuz PeerJS ağına bağlanılıyor.';
+      document.getElementById('waiting-status-pill').textContent = 'Sinyalleşme kuruluyor...';
+
+      try {
+        const peer = createPeerInstance(state.hostPeerId);
+        state.peer = peer;
+
+        peer.on('open', (id) => {
+          state.myPeerId = id;
+          state.role = 'host';
+          enterActiveMeeting();
+          showToast('Toplantı başlatıldı! Bağlantıyı kopyalayıp paylaşabilirsiniz.', 'success', 4500);
+        });
+
+        peer.on('connection', (conn) => {
+          handleIncomingDataConnectionAsHost(conn);
+        });
+
+        peer.on('call', (call) => {
+          handleIncomingMediaCall(call);
+        });
+
+        peer.on('error', (err) => {
+          if (err.type === 'unavailable-id') {
+            cleanupSession();
+            document.getElementById('prejoin-panel-waiting').classList.add('hidden');
+            document.getElementById('prejoin-panel-form').classList.remove('hidden');
+            state.role = 'guest';
+            configurePrejoinButtons('guest');
+            showPrejoinAlert('Bu oda kodu zaten aktif! Aşağıdaki butondan katılma isteği gönderebilirsiniz.', 'warning');
+          } else {
+            if (state.view === 'prejoin') {
+              cleanupSession();
+              document.getElementById('prejoin-panel-waiting').classList.add('hidden');
+              document.getElementById('prejoin-panel-form').classList.remove('hidden');
+              showPrejoinAlert(`Bağlantı hatası: ${err.type || err.message}`, 'error');
+            } else {
+              showToast(`Bağlantı uyarısı: ${err.type || 'Bilinmeyen hata'}`, 'warning');
+            }
+          }
+        });
+
+        peer.on('disconnected', () => {
+          if (state.view === 'meeting') {
+            setConnectionStatus(false);
+            try { peer.reconnect(); } catch (_) {}
+          }
+        });
+      } catch (e) {
+        document.getElementById('prejoin-panel-waiting').classList.add('hidden');
+        document.getElementById('prejoin-panel-form').classList.remove('hidden');
+        showPrejoinAlert(e.message, 'error');
+      }
+    }
+
+    function handleIncomingDataConnectionAsHost(conn) {
+      conn.on('data', (msg) => {
+        if (!msg || typeof msg !== 'object') return;
+        const fromId = conn.peer;
+
+        // 1. Katılma İsteği (Bekleme Odası)
+        if (msg.type === 'JOIN_REQUEST') {
+          if (state.participants.has(fromId)) {
+            return;
+          }
+          const guestName = String(msg.name || 'Misafir').trim().slice(0, 32) || 'Misafir';
+          const guestColor = AVATAR_COLORS.includes(msg.avatarColor) ? msg.avatarColor : pickAvatarColor(guestName);
+
+          state.waitingList.set(fromId, {
+            peerId: fromId,
+            name: guestName,
+            avatarColor: guestColor,
+            conn,
+            timestamp: Date.now(),
+          });
+
+          // Misafire "bekleme odasındasın" teyidi
+          safeSend(conn, {
+            type: 'WAITING_ACK',
+            locked: state.isLocked,
+            hostName: state.username,
+          });
+
+          playSound('knock');
+          renderWaitingRoomUI();
+          showToast(`${guestName} toplantıya katılmak istiyor`, 'info', 4000);
+          return;
+        }
+
+        // Onaylanmamış kullanıcıların diğer mesajlarını yoksay (güvenlik duvarı)
+        if (!state.guestDataConns.has(fromId)) return;
+
+        if (msg.type === 'PONG') {
+          state.lastPong.set(fromId, Date.now());
+          return;
+        }
+
+        if (msg.type === 'STATE_UPDATE') {
+          const p = state.participants.get(fromId);
+          if (p) {
+            p.micOn = !!msg.micOn;
+            p.camOn = !!msg.camOn;
+            p.isScreenSharing = !!msg.isScreenSharing;
+            const prevHand = p.handRaised;
+            p.handRaised = !!msg.handRaised;
+            if (!prevHand && p.handRaised) {
+              playSound('hand');
+              showToast(`${p.name} el kaldırdı ✋`, 'info');
+            }
+            syncVideoTiles();
+            renderParticipantsDrawer();
+            broadcastToApprovedGuests({ ...msg, peerId: fromId }, fromId);
+          }
+          return;
+        }
+
+        if (msg.type === 'CHAT_MESSAGE') {
+          const p = state.participants.get(fromId);
+          const cleanText = String(msg.text || '').trim().slice(0, 500);
+          if (!p || !cleanText) return;
+          const payload = {
+            type: 'CHAT_MESSAGE',
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            peerId: fromId,
+            senderName: p.name,
+            text: cleanText,
+            timestamp: Date.now(),
+          };
+          addChatMessage(payload);
+          broadcastToApprovedGuests(payload);
+          return;
+        }
+
+        if (msg.type === 'REACTION') {
+          const p = state.participants.get(fromId);
+          if (!p) return;
+          const allowed = ['👏', '❤️', '👍', '😂', '🎉', '🔥'];
+          if (!allowed.includes(msg.emoji)) return;
+          spawnReaction(msg.emoji, p.name);
+          broadcastToApprovedGuests({ type: 'REACTION', emoji: msg.emoji, senderName: p.name });
+          return;
+        }
+      });
+
+      conn.on('close', () => {
+        const peerId = conn.peer;
+        if (state.waitingList.has(peerId)) {
+          state.waitingList.delete(peerId);
+          renderWaitingRoomUI();
+        }
+        if (state.guestDataConns.has(peerId)) {
+          removeParticipant(peerId, true);
+        }
+      });
+    }
+
+    // Host: Bekleyen misafiri kabul et
+    function admitWaitingGuest(peerId) {
+      const req = state.waitingList.get(peerId);
+      if (!req) return;
+
+      state.waitingList.delete(peerId);
+      state.guestDataConns.set(peerId, req.conn);
+      state.lastPong.set(peerId, Date.now());
+
+      const existingPeers = getSerializableParticipants();
+
+      const newParticipant = {
+        peerId,
+        name: req.name,
+        avatarColor: req.avatarColor,
+        isHost: false,
+        micOn: true,
+        camOn: true,
+        handRaised: false,
+        isScreenSharing: false,
+        stream: null,
+      };
+      state.participants.set(peerId, newParticipant);
+
+      // Önce mevcut diğer katılımcılara "yeni onaylı kişi geliyor" bilgisini yay
+      broadcastToApprovedGuests({
+        type: 'PEER_JOINED',
+        peer: {
+          peerId: newParticipant.peerId,
+          name: newParticipant.name,
+          avatarColor: newParticipant.avatarColor,
+          isHost: false,
+          micOn: true,
+          camOn: true,
+          handRaised: false,
+          isScreenSharing: false,
+        },
+      }, peerId);
+
+      // Yeni misafire onay + mevcut liste + sohbet geçmişi gönder
+      safeSend(req.conn, {
+        type: 'JOIN_ACCEPTED',
+        hostId: state.myPeerId,
+        locked: state.isLocked,
+        peers: existingPeers,
+        chatHistory: state.chatMessages.slice(-40),
+      });
+
+      playSound('join');
+      showToast(`${req.name} toplantıya katıldı`, 'success');
+      renderWaitingRoomUI();
+      renderParticipantsDrawer();
+      syncVideoTiles();
+
+      // Bekleyen erken medya çağrısı varsa hemen yanıtla
+      flushPendingCall(peerId);
+    }
+
+    function admitAllWaiting() {
+      Array.from(state.waitingList.keys()).forEach((id) => admitWaitingGuest(id));
+    }
+
+    // Host: Bekleyen misafiri reddet
+    function rejectWaitingGuest(peerId) {
+      const req = state.waitingList.get(peerId);
+      if (!req) return;
+      state.waitingList.delete(peerId);
+      safeSend(req.conn, { type: 'JOIN_REJECTED' });
+      setTimeout(() => {
+        try { req.conn.close(); } catch (_) {}
+      }, 250);
+      renderWaitingRoomUI();
+      showToast(`${req.name} reddedildi`, 'info');
+    }
+
+    // Host: Katılımcının mikrofonunu uzaktan sustur
+    function hostMuteGuest(peerId) {
+      const conn = state.guestDataConns.get(peerId);
+      if (!conn) return;
+      safeSend(conn, { type: 'FORCE_MUTE' });
+      showToast('Susturma isteği gönderildi', 'info');
+    }
+
+    // Host: Katılımcıyı toplantıdan çıkar
+    function hostKickGuest(peerId) {
+      const p = state.participants.get(peerId);
+      if (!p) return;
+      openConfirmModal(
+        'Katılımcıyı Çıkar',
+        `${p.name} adlı kişiyi toplantıdan çıkarmak istediğinizden emin misiniz?`,
+        'Çıkar',
+        'bg-red-600 hover:bg-red-700',
+        () => {
+          const conn = state.guestDataConns.get(peerId);
+          if (conn) {
+            safeSend(conn, { type: 'KICKED' });
+            setTimeout(() => {
+              try { conn.close(); } catch (_) {}
+            }, 250);
+          }
+          removeParticipant(peerId, true);
+        }
+      );
+    }
+
+    function toggleRoomLock(locked) {
+      state.isLocked = locked;
+      document.getElementById('meeting-locked-pill').classList.toggle('hidden', !locked);
+      broadcastToApprovedGuests({ type: 'ROOM_LOCKED', locked });
+      showToast(locked ? 'Katılımlar kilitlendi (yeni istekler bekleme odasında kalır).' : 'Toplantı kilidi açıldı.', 'info');
+    }
+
+    function broadcastToApprovedGuests(payload, excludePeerId = null) {
+      state.guestDataConns.forEach((conn, peerId) => {
+        if (peerId !== excludePeerId) {
+          safeSend(conn, payload);
+        }
+      });
+    }
+
+    /* --- MİSAFİR AKIŞI --- */
+    function requestToJoinRoom() {
+      cleanupSession();
+      document.getElementById('prejoin-panel-form').classList.add('hidden');
+      document.getElementById('prejoin-panel-waiting').classList.remove('hidden');
+      document.getElementById('waiting-title').textContent = 'Odaya bağlanılıyor...';
+      document.getElementById('waiting-desc').textContent = 'Arama sahibine katılma isteğiniz iletiliyor.';
+      document.getElementById('waiting-status-pill').textContent = 'PeerJS bağlantısı kuruluyor...';
+
+      try {
+        const peer = createPeerInstance(null);
+        state.peer = peer;
+
+        peer.on('open', (id) => {
+          state.myPeerId = id;
+          document.getElementById('waiting-status-pill').textContent = 'Arama sahibi aranıyor...';
+
+          const conn = peer.connect(state.hostPeerId, { reliable: true });
+          state.hostDataConn = conn;
+
+          // 12 sn içinde host bağlantısı açılmazsa uyar
+          const connectTimeout = setTimeout(() => {
+            if (state.view === 'prejoin' && (!conn.open)) {
+              cancelWaitingToError('Arama sahibine ulaşılamadı. Oda kodu yanlış olabilir veya toplantı henüz başlatılmamış olabilir.');
+            }
+          }, 12000);
+
+          conn.on('open', () => {
+            clearTimeout(connectTimeout);
+            document.getElementById('waiting-title').textContent = 'Katılma isteği gönderildi';
+            document.getElementById('waiting-desc').textContent = 'Arama sahibi sizi kabul ettiğinde toplantıya otomatik alınacaksınız.';
+            document.getElementById('waiting-status-pill').textContent = 'Onay bekleniyor...';
+
+            safeSend(conn, {
+              type: 'JOIN_REQUEST',
+              name: state.username,
+              avatarColor: state.avatarColor,
+            });
+          });
+
+          conn.on('data', (msg) => {
+            handleDataFromHostAsGuest(msg);
+          });
+
+          conn.on('close', () => {
+            clearTimeout(connectTimeout);
+            if (state.view === 'meeting') {
+              showToast('Arama sahibi toplantıdan ayrıldı veya bağlantı koptu.', 'error', 5000);
+              navigateHome();
+            } else if (state.view === 'prejoin' && !document.getElementById('prejoin-panel-waiting').classList.contains('hidden')) {
+              cancelWaitingToError('Bağlantı kapatıldı.');
+            }
+          });
+
+          conn.on('error', () => {
+            clearTimeout(connectTimeout);
+            cancelWaitingToError('Arama sahibiyle bağlantı kurulamadı.');
+          });
+        });
+
+        peer.on('call', (call) => {
+          handleIncomingMediaCall(call);
+        });
+
+        peer.on('error', (err) => {
+          if (err.type === 'peer-unavailable') {
+            cancelWaitingToError('Bu kodla aktif bir toplantı bulunamadı. İsterseniz alttaki butonla toplantıyı siz başlatabilirsiniz.');
+          } else if (state.view === 'prejoin') {
+            cancelWaitingToError(`Bağlantı hatası: ${err.type || err.message}`);
+          } else {
+            showToast(`Ağ uyarısı: ${err.type || 'Bağlantı sorunu'}`, 'warning');
+          }
+        });
+
+        peer.on('disconnected', () => {
+          if (state.view === 'meeting') {
+            setConnectionStatus(false);
+            try { peer.reconnect(); } catch (_) {}
+          }
+        });
+      } catch (e) {
+        cancelWaitingToError(e.message);
+      }
+    }
+
+    function cancelWaitingToError(msg) {
+      cleanupSession();
+      document.getElementById('prejoin-panel-waiting').classList.add('hidden');
+      document.getElementById('prejoin-panel-form').classList.remove('hidden');
+      showPrejoinAlert(msg, 'error');
+    }
+
+    function handleDataFromHostAsGuest(msg) {
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'WAITING_ACK') {
+        document.getElementById('waiting-status-pill').textContent = msg.locked
+          ? 'Oda kilitli — sahip onayı bekleniyor...'
+          : `${msg.hostName || 'Arama sahibi'} onayı bekleniyor...`;
+        return;
+      }
+
+      if (msg.type === 'JOIN_REJECTED') {
+        cancelWaitingToError('Katılma isteğiniz arama sahibi tarafından reddedildi.');
+        return;
+      }
+
+      if (msg.type === 'JOIN_ACCEPTED') {
+        state.isLocked = !!msg.locked;
+        state.participants.clear();
+
+        // Mevcut onaylı katılımcıları (Host dahil) ekle
+        const peers = Array.isArray(msg.peers) ? msg.peers : [];
+        peers.forEach((p) => {
+          if (p.peerId && p.peerId !== state.myPeerId) {
+            state.participants.set(p.peerId, { ...p, stream: null });
+          }
+        });
+
+        // Geçmiş sohbet mesajlarını aktar
+        state.chatMessages = Array.isArray(msg.chatHistory) ? msg.chatHistory : [];
+
+        enterActiveMeeting();
+        playSound('join');
+        showToast('Toplantıya kabul edildiniz!', 'success');
+
+        // Kendi ilk medya durumumuzu Host'a bildir
+        broadcastMediaState();
+
+        // Mevcut tüm katılımcılara (Host dahil) WebRTC medya çağrısı başlat
+        // Diğer misafirlerin PEER_JOINED bildirimini alması için 250ms gecikmeli ara
+        peers.forEach((p, idx) => {
+          if (!p.peerId || p.peerId === state.myPeerId) return;
+          const delay = p.isHost ? 50 : 300 + idx * 80;
+          setTimeout(() => initiateMediaCall(p.peerId), delay);
+        });
+        return;
+      }
+
+      if (msg.type === 'PING') {
+        safeSend(state.hostDataConn, { type: 'PONG' });
+        return;
+      }
+
+      if (msg.type === 'PEER_JOINED' && msg.peer) {
+        const p = msg.peer;
+        if (p.peerId !== state.myPeerId && !state.participants.has(p.peerId)) {
+          state.participants.set(p.peerId, { ...p, stream: null });
+          playSound('join');
+          showToast(`${p.name} toplantıya katıldı`, 'info');
+          renderParticipantsDrawer();
+          syncVideoTiles();
+          flushPendingCall(p.peerId);
+        }
+        return;
+      }
+
+      if (msg.type === 'PEER_LEFT' && msg.peerId) {
+        removeParticipant(msg.peerId, false);
+        return;
+      }
+
+      if (msg.type === 'STATE_UPDATE' && msg.peerId) {
+        const p = state.participants.get(msg.peerId);
+        if (p) {
+          p.micOn = !!msg.micOn;
+          p.camOn = !!msg.camOn;
+          p.isScreenSharing = !!msg.isScreenSharing;
+          const prevHand = p.handRaised;
+          p.handRaised = !!msg.handRaised;
+          if (!prevHand && p.handRaised) {
+            playSound('hand');
+            showToast(`${p.name} el kaldırdı ✋`, 'info');
+          }
+          syncVideoTiles();
+          renderParticipantsDrawer();
+        }
+        return;
+      }
+
+      if (msg.type === 'CHAT_MESSAGE') {
+        if (msg.peerId !== state.myPeerId) {
+          addChatMessage(msg);
+        }
+        return;
+      }
+
+      if (msg.type === 'REACTION') {
+        spawnReaction(msg.emoji, msg.senderName);
+        return;
+      }
+
+      if (msg.type === 'ROOM_LOCKED') {
+        state.isLocked = !!msg.locked;
+        document.getElementById('meeting-locked-pill').classList.toggle('hidden', !state.isLocked);
+        return;
+      }
+
+      if (msg.type === 'FORCE_MUTE') {
+        if (state.micOn) {
+          state.micOn = false;
+          if (state.realAudioTrack) state.realAudioTrack.enabled = false;
+          refreshMediaButtons();
+          syncLocalParticipantState();
+          broadcastMediaState();
+          showToast('Arama sahibi mikrofonunuzu kapattı.', 'warning', 4000);
+        }
+        return;
+      }
+
+      if (msg.type === 'KICKED') {
+        showToast('Arama sahibi tarafından toplantıdan çıkarıldınız.', 'error', 5000);
+        navigateHome();
+        return;
+      }
+
+      if (msg.type === 'ROOM_ENDED') {
+        showToast('Toplantı arama sahibi tarafından sonlandırıldı.', 'info', 5000);
+        navigateHome();
+        return;
+      }
+    }
+
+    /* --- ORTAK MEDYA ÇAĞRISI (FULL MESH P2P) --- */
+    function initiateMediaCall(targetPeerId) {
+      if (!state.peer || !state.localStream || state.mediaConns.has(targetPeerId)) return;
+      try {
+        const call = state.peer.call(targetPeerId, state.localStream, {
+          metadata: { name: state.username },
+        });
+        if (!call) return;
+        bindMediaCallEvents(call, targetPeerId);
+      } catch (err) {
+        console.warn('Medya çağrısı başlatılamadı:', err);
+      }
+    }
+
+    function handleIncomingMediaCall(call) {
+      const callerId = call.peer;
+      // Güvenlik: Yalnızca Host tarafından onaylanmış katılımcıların çağrısı yanıtlanır
+      if (!state.participants.has(callerId)) {
+        // PEER_JOINED kısa bir süre sonra gelebilir -> 5 saniyeliğine beklet
+        state.pendingCalls.set(callerId, call);
+        setTimeout(() => {
+          if (state.pendingCalls.get(callerId) === call && !state.participants.has(callerId)) {
+            state.pendingCalls.delete(callerId);
+            try { call.close(); } catch (_) {}
+          }
+        }, 5000);
+        return;
+      }
+
+      answerAndBindCall(call, callerId);
+    }
+
+    function flushPendingCall(peerId) {
+      const pending = state.pendingCalls.get(peerId);
+      if (pending && state.participants.has(peerId)) {
+        state.pendingCalls.delete(peerId);
+        answerAndBindCall(pending, peerId);
+      }
+    }
+
+    function answerAndBindCall(call, callerId) {
+      try {
+        call.answer(state.localStream);
+        bindMediaCallEvents(call, callerId);
+      } catch (err) {
+        console.warn('Çağrı yanıtlanamadı:', err);
+      }
+    }
+
+    function bindMediaCallEvents(call, peerId) {
+      const existing = state.mediaConns.get(peerId);
+      if (existing && existing !== call) {
+        try { existing.close(); } catch (_) {}
+      }
+      state.mediaConns.set(peerId, call);
+
+      call.on('stream', (remoteStream) => {
+        const p = state.participants.get(peerId);
+        if (p) {
+          p.stream = remoteStream;
+          attachAudioAnalyzer(peerId, remoteStream);
+          syncVideoTiles();
+        }
+      });
+
+      call.on('close', () => {
+        if (state.mediaConns.get(peerId) === call) {
+          state.mediaConns.delete(peerId);
+        }
+      });
+
+      call.on('error', () => {
+        if (state.mediaConns.get(peerId) === call) {
+          state.mediaConns.delete(peerId);
+        }
+      });
+    }
+
+    function removeParticipant(peerId, shouldBroadcast) {
+      const p = state.participants.get(peerId);
+      const name = p ? p.name : 'Katılımcı';
+
+      state.participants.delete(peerId);
+      state.guestDataConns.delete(peerId);
+      state.lastPong.delete(peerId);
+
+      const call = state.mediaConns.get(peerId);
+      if (call) {
+        try { call.close(); } catch (_) {}
+        state.mediaConns.delete(peerId);
+      }
+
+      detachAudioAnalyzer(peerId);
+
+      if (state.pinnedPeerId === peerId) {
+        state.pinnedPeerId = null;
+      }
+
+      if (shouldBroadcast && state.role === 'host') {
+        broadcastToApprovedGuests({ type: 'PEER_LEFT', peerId });
+      }
+
+      if (p) {
+        playSound('leave');
+        showToast(`${name} toplantıdan ayrıldı`, 'info');
+      }
+      renderParticipantsDrawer();
+      syncVideoTiles();
+    }
+
+    function broadcastMediaState() {
+      const payload = {
+        type: 'STATE_UPDATE',
+        peerId: state.myPeerId,
+        micOn: state.micOn,
+        camOn: state.camOn,
+        handRaised: state.handRaised,
+        isScreenSharing: state.isScreenSharing,
+      };
+      if (state.role === 'host') {
+        broadcastToApprovedGuests(payload);
+      } else if (state.hostDataConn) {
+        safeSend(state.hostDataConn, payload);
+      }
+    }
+
+    function getSerializableParticipants() {
+      const list = [
+        {
+          peerId: state.myPeerId,
+          name: state.username,
+          avatarColor: state.avatarColor,
+          isHost: state.role === 'host',
+          micOn: state.micOn,
+          camOn: state.camOn,
+          handRaised: state.handRaised,
+          isScreenSharing: state.isScreenSharing,
+        },
+      ];
+      state.participants.forEach((p) => {
+        list.push({
+          peerId: p.peerId,
+          name: p.name,
+          avatarColor: p.avatarColor,
+          isHost: !!p.isHost,
+          micOn: !!p.micOn,
+          camOn: !!p.camOn,
+          handRaised: !!p.handRaised,
+          isScreenSharing: !!p.isScreenSharing,
+        });
+      });
+      return list;
+    }
+
+    function safeSend(conn, payload) {
+      if (conn && conn.open) {
+        try { conn.send(payload); } catch (_) {}
+      }
+    }
+
+    function startHeartbeat() {
+      if (state.heartbeatTimer) clearInterval(state.heartbeatTimer);
+      if (state.role !== 'host') return;
+      state.heartbeatTimer = setInterval(() => {
+        const now = Date.now();
+        state.guestDataConns.forEach((conn, peerId) => {
+          safeSend(conn, { type: 'PING' });
+          const last = state.lastPong.get(peerId) || now;
+          if (now - last > 18000) {
+            removeParticipant(peerId, true);
+          }
+        });
+      }, 6000);
+    }
+
+    function setConnectionStatus(online) {
+      const el = document.getElementById('meeting-conn-status');
+      if (!el) return;
+      if (online) {
+        el.className = 'hidden sm:inline-flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium px-2.5 py-1 rounded-full bg-emerald-500/10';
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> P2P Bağlı`;
+      } else {
+        el.className = 'hidden sm:inline-flex items-center gap-1.5 text-[11px] text-amber-400 font-medium px-2.5 py-1 rounded-full bg-amber-500/10';
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span> Yeniden bağlanıyor...`;
+      }
+    }
+
+    function cleanupSession() {
+      if (state.heartbeatTimer) {
+        clearInterval(state.heartbeatTimer);
+        state.heartbeatTimer = null;
+      }
+      state.guestDataConns.forEach((c) => { try { c.close(); } catch (_) {} });
+      state.guestDataConns.clear();
+      state.waitingList.forEach((w) => { try { w.conn.close(); } catch (_) {} });
+      state.waitingList.clear();
+      state.mediaConns.forEach((c) => { try { c.close(); } catch (_) {} });
+      state.mediaConns.clear();
+      state.pendingCalls.forEach((c) => { try { c.close(); } catch (_) {} });
+      state.pendingCalls.clear();
+      if (state.hostDataConn) {
+        try { state.hostDataConn.close(); } catch (_) {}
+        state.hostDataConn = null;
+      }
+      if (state.peer) {
+        try { state.peer.destroy(); } catch (_) {}
+        state.peer = null;
+      }
+      state.participants.forEach((_, k) => detachAudioAnalyzer(k));
+      state.participants.clear();
+      state.lastPong.clear();
+      state.pinnedPeerId = null;
+      state.handRaised = false;
+      state.isLocked = false;
+      state.unreadChat = 0;
+      state.chatMessages = [];
+      state.activeDrawer = null;
+      document.getElementById('host-admission-popups').innerHTML = '';
+      document.getElementById('video-grid').innerHTML = '';
+      document.getElementById('spotlight-container').innerHTML = '';
+      document.getElementById('spotlight-container').classList.add('hidden');
+      document.getElementById('side-drawer').classList.add('hidden');
+    }
+
+    /* --------------------------------------------------------------------- */
+    /* 7. AKTİF TOPLANTI EKRANI & DOM GÜNCELLEMELERİ                         */
+    /* --------------------------------------------------------------------- */
+    function enterActiveMeeting() {
+      switchView('meeting');
+      document.getElementById('meeting-top-code').textContent = state.roomCode;
+      document.getElementById('meeting-bottom-code').textContent = state.roomCode;
+      document.getElementById('info-share-url').textContent = buildShareUrl(state.roomCode);
+      document.getElementById('info-room-code').textContent = state.roomCode;
+      document.getElementById('info-role-label').textContent = state.role === 'host' ? 'Arama Sahibi (Yönetici)' : 'Katılımcı';
+
+      const rolePill = document.getElementById('meeting-role-pill');
+      rolePill.textContent = state.role === 'host' ? '👑 Arama Sahibi' : 'Katılımcı';
+      rolePill.className = state.role === 'host'
+        ? 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-300 border border-amber-500/25'
+        : 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-white/10 text-blue-200';
+
+      document.getElementById('host-people-controls').classList.toggle('hidden', state.role !== 'host');
+      document.getElementById('meeting-locked-pill').classList.toggle('hidden', !state.isLocked);
+      document.getElementById('toggle-room-lock').checked = state.isLocked;
+
+      setConnectionStatus(true);
+      refreshMediaButtons();
+      renderChatMessages();
+      renderWaitingRoomUI();
+      renderParticipantsDrawer();
+      syncVideoTiles();
+      startAudioMonitorLoop();
+      startHeartbeat();
+    }
+
+    function syncLocalParticipantState() {
+      syncVideoTiles();
+      renderParticipantsDrawer();
+    }
+
+    // Video Tile Oluşturma/Güncelleme (mevcut <video> elementlerini yeniden yaratmadan yamalar)
+    function syncVideoTiles() {
+      const grid = document.getElementById('video-grid');
+      const spotlight = document.getElementById('spotlight-container');
+      if (!grid || !spotlight) return;
+
+      const entries = [
+        {
+          id: 'local',
+          name: state.username,
+          avatarColor: state.avatarColor,
+          isHost: state.role === 'host',
+          micOn: state.micOn,
+          camOn: state.camOn && (!!state.realVideoTrack || state.isScreenSharing),
+          isScreenSharing: state.isScreenSharing,
+          handRaised: state.handRaised,
+          stream: state.localStream,
+          isLocal: true,
+        },
+      ];
+
+      state.participants.forEach((p, peerId) => {
+        entries.push({
+          id: peerId,
+          name: p.name,
+          avatarColor: p.avatarColor,
+          isHost: !!p.isHost,
+          micOn: !!p.micOn,
+          camOn: !!p.camOn || !!p.isScreenSharing,
+          isScreenSharing: !!p.isScreenSharing,
+          handRaised: !!p.handRaised,
+          stream: p.stream,
+          isLocal: false,
+        });
+      });
+
+      const validIds = new Set(entries.map((e) => e.id));
+
+      // Ayrılanların tile'larını kaldır
+      document.querySelectorAll('[data-tile-id]').forEach((el) => {
+        if (!validIds.has(el.getAttribute('data-tile-id'))) {
+          el.remove();
+        }
+      });
+
+      // Ekran paylaşımı veya sabitlenmiş katılımcı varsa Spotlight aktif
+      let spotlightId = state.pinnedPeerId && validIds.has(state.pinnedPeerId) ? state.pinnedPeerId : null;
+      if (!spotlightId) {
+        const sharingEntry = entries.find((e) => e.isScreenSharing);
+        if (sharingEntry && entries.length > 1) {
+          spotlightId = sharingEntry.id;
+        }
+      }
+
+      entries.forEach((entry) => {
+        let tile = document.querySelector(`[data-tile-id="${entry.id}"]`);
+        if (!tile) {
+          tile = createVideoTileElement(entry);
+        }
+        updateVideoTileElement(tile, entry);
+
+        const targetParent = spotlightId && entry.id === spotlightId ? spotlight : grid;
+        if (tile.parentElement !== targetParent) {
+          targetParent.appendChild(tile);
+        }
+      });
+
+      // Spotlight düzeni
+      if (spotlightId && entries.length > 1) {
+        spotlight.classList.remove('hidden');
+        grid.className = 'sm:w-[210px] lg:w-[240px] shrink-0 flex sm:flex-col gap-2 overflow-x-auto sm:overflow-y-auto h-[120px] sm:h-auto';
+        Array.from(grid.children).forEach((c) => {
+          c.classList.add('min-w-[155px]', 'sm:min-w-0', 'h-full', 'sm:h-[135px]');
+        });
+        Array.from(spotlight.children).forEach((c) => {
+          c.classList.remove('min-w-[155px]', 'sm:min-w-0', 'h-full', 'sm:h-[135px]');
+          c.classList.add('w-full', 'h-full');
+        });
+      } else {
+        spotlight.classList.add('hidden');
+        const count = entries.length;
+        let gridClasses = 'flex-1 min-w-0 min-h-0 grid gap-2 sm:gap-3 auto-rows-fr ';
+        if (count === 1) {
+          gridClasses += 'grid-cols-1 max-w-4xl mx-auto w-full';
+        } else if (count === 2) {
+          gridClasses += 'grid-cols-1 md:grid-cols-2';
+        } else if (count <= 4) {
+          gridClasses += 'grid-cols-1 sm:grid-cols-2';
+        } else if (count <= 6) {
+          gridClasses += 'grid-cols-2 lg:grid-cols-3';
+        } else {
+          gridClasses += 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4';
+        }
+        grid.className = gridClasses;
+        Array.from(grid.children).forEach((c) => {
+          c.classList.remove('min-w-[155px]', 'sm:min-w-0', 'h-full', 'sm:h-[135px]');
+        });
+      }
+    }
+
+    function createVideoTileElement(entry) {
+      const tile = document.createElement('div');
+      tile.setAttribute('data-tile-id', entry.id);
+      tile.className = 'video-tile relative rounded-2xl overflow-hidden bg-meet-surface border border-white/10 shadow-lg flex items-center justify-center min-h-[120px]';
+
+      tile.innerHTML = `
+        <video autoplay playsinline ${entry.isLocal ? 'muted' : ''} class="tile-video w-full h-full object-cover"></video>
+
+        <div class="tile-avatar-overlay absolute inset-0 bg-meet-surface flex flex-col items-center justify-center gap-2.5">
+          <div class="tile-avatar-circle w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-xl"></div>
+        </div>
+
+        <!-- El kaldırma rozeti -->
+        <div class="tile-hand-badge hidden absolute top-3 left-3 px-2.5 py-1 rounded-full bg-amber-500 text-slate-950 text-xs font-bold shadow-lg flex items-center gap-1">
+          ${ICONS.hand}<span>El kaldırdı</span>
+        </div>
+
+        <!-- Hover aksiyonları (Sabitle / Host Çıkar) -->
+        <div class="tile-hover-actions absolute top-3 right-3 flex items-center gap-1.5 opacity-0 pointer-events-none transition">
+          <button
+            onclick="togglePinParticipant('${entry.id}')"
+            class="tile-pin-btn w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-md flex items-center justify-center transition"
+            title="Sabitle / Kaldır"
+          >
+            ${ICONS.pin}
+          </button>
+          ${!entry.isLocal && state.role === 'host' ? `
+            <button
+              onclick="hostMuteGuest('${entry.id}')"
+              class="w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-md flex items-center justify-center transition"
+              title="Sustur"
+            >
+              ${ICONS.micOff}
+            </button>
+            <button
+              onclick="hostKickGuest('${entry.id}')"
+              class="w-8 h-8 rounded-full bg-red-600/85 hover:bg-red-500 text-white backdrop-blur-md flex items-center justify-center transition"
+              title="Toplantıdan çıkar"
+            >
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+          ` : ''}
+        </div>
+
+        <!-- Alt isim etiketi -->
+        <div class="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-xs font-medium max-w-full">
+            <span class="tile-host-icon hidden">${ICONS.crown}</span>
+            <span class="tile-name truncate"></span>
+            <span class="tile-mic-off hidden text-red-400 shrink-0">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/></svg>
+            </span>
+          </div>
+          <span class="tile-screen-badge hidden px-2 py-0.5 rounded-full bg-blue-600 text-[10px] font-semibold text-white shrink-0">Ekran</span>
+        </div>
+      `;
+      return tile;
+    }
+
+    function updateVideoTileElement(tile, entry) {
+      const video = tile.querySelector('.tile-video');
+      const avatarOverlay = tile.querySelector('.tile-avatar-overlay');
+      const avatarCircle = tile.querySelector('.tile-avatar-circle');
+      const nameEl = tile.querySelector('.tile-name');
+      const hostIcon = tile.querySelector('.tile-host-icon');
+      const micOff = tile.querySelector('.tile-mic-off');
+      const handBadge = tile.querySelector('.tile-hand-badge');
+      const screenBadge = tile.querySelector('.tile-screen-badge');
+      const pinBtn = tile.querySelector('.tile-pin-btn');
+
+      // Stream değiştiyse srcObject güncelle (gereksiz reload yok)
+      if (entry.stream && video.srcObject !== entry.stream) {
+        video.srcObject = entry.stream;
+        video.play().catch(() => {});
+      }
+
+      // Ayna ve object-fit (ekran paylaşımı kırpılmasın diye contain)
+      const shouldMirror = entry.isLocal && state.mirrorLocal && !entry.isScreenSharing;
+      video.classList.toggle('video-mirror', shouldMirror);
+      video.classList.toggle('object-contain', entry.isScreenSharing);
+      video.classList.toggle('object-cover', !entry.isScreenSharing);
+      video.classList.toggle('bg-black', entry.isScreenSharing);
+
+      const showVideo = entry.camOn && entry.stream && entry.stream.getVideoTracks().length > 0;
+      avatarOverlay.classList.toggle('hidden', showVideo);
+
+      avatarCircle.textContent = getInitials(entry.name);
+      avatarCircle.className = `tile-avatar-circle w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br ${entry.avatarColor} flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-xl`;
+
+      nameEl.textContent = entry.isLocal ? `${entry.name} (Sen)` : entry.name;
+      hostIcon.classList.toggle('hidden', !entry.isHost);
+      micOff.classList.toggle('hidden', entry.micOn);
+      handBadge.classList.toggle('hidden', !entry.handRaised);
+      screenBadge.classList.toggle('hidden', !entry.isScreenSharing);
+
+      if (pinBtn) {
+        const isPinned = state.pinnedPeerId === entry.id;
+        pinBtn.classList.toggle('bg-blue-600', isPinned);
+        pinBtn.classList.toggle('bg-black/60', !isPinned);
+      }
+    }
+
+    function togglePinParticipant(peerId) {
+      state.pinnedPeerId = state.pinnedPeerId === peerId ? null : peerId;
+      syncVideoTiles();
+    }
+
+    /* --- BEKLEME ODASI BİLDİRİMLERİ (HOST) --- */
+    function renderWaitingRoomUI() {
+      const popups = document.getElementById('host-admission-popups');
+      const listSection = document.getElementById('waiting-list-section');
+      const listContainer = document.getElementById('waiting-list-container');
+      const countEl = document.getElementById('waiting-count');
+      const totalPeopleBadge = document.getElementById('badge-people-count');
+
+      const waitingArr = Array.from(state.waitingList.values());
+      const activeCount = 1 + state.participants.size;
+      totalPeopleBadge.textContent = waitingArr.length > 0 ? `${activeCount}+${waitingArr.length}` : String(activeCount);
+      totalPeopleBadge.className = waitingArr.length > 0
+        ? 'absolute -top-0.5 -right-0.5 min-w-[20px] h-[18px] px-1 rounded-full bg-amber-500 text-[10px] font-bold text-slate-950 flex items-center justify-center animate-pulse'
+        : 'absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-slate-600 text-[10px] font-bold text-white flex items-center justify-center';
+
+      if (state.role !== 'host') {
+        popups.innerHTML = '';
+        listSection.classList.add('hidden');
+        return;
+      }
+
+      countEl.textContent = waitingArr.length;
+      listSection.classList.toggle('hidden', waitingArr.length === 0);
+
+      // Sağ üst yüzen onay kartları
+      popups.innerHTML = waitingArr.map((w) => `
+        <div class="pointer-events-auto bg-meet-surface/95 backdrop-blur-md border border-amber-400/35 rounded-2xl shadow-2xl p-3.5 space-y-2.5 animate-fade-pop">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-full bg-gradient-to-br ${w.avatarColor} text-white font-bold text-xs flex items-center justify-center shrink-0">
+              ${escapeHtml(getInitials(w.name))}
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs font-bold text-white truncate">${escapeHtml(w.name)}</p>
+              <p class="text-[11px] text-amber-300">Toplantıya katılmak istiyor</p>
+            </div>
+          </div>
+          <div class="flex items-center justify-end gap-2">
+            <button
+              onclick="rejectWaitingGuest('${escapeHtml(w.peerId)}')"
+              class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-semibold transition active:scale-95"
+            >
+              Reddet
+            </button>
+            <button
+              onclick="admitWaitingGuest('${escapeHtml(w.peerId)}')"
+              class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md transition active:scale-95"
+            >
+              Kabul Et
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+      // Katılımcılar çekmecesi bekleme listesi
+      listContainer.innerHTML = waitingArr.map((w) => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-full bg-gradient-to-br ${w.avatarColor} text-white font-bold text-xs flex items-center justify-center shrink-0">
+              ${escapeHtml(getInitials(w.name))}
+            </div>
+            <span class="text-xs font-semibold text-white truncate">${escapeHtml(w.name)}</span>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="rejectWaitingGuest('${escapeHtml(w.peerId)}')" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-slate-200">Red</button>
+            <button onclick="admitWaitingGuest('${escapeHtml(w.peerId)}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white">Kabul</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderParticipantsDrawer() {
+      const container = document.getElementById('participants-list-container');
+      const countEl = document.getElementById('people-count');
+      if (!container) return;
+
+      const list = [
+        {
+          peerId: 'local',
+          name: `${state.username} (Sen)`,
+          avatarColor: state.avatarColor,
+          isHost: state.role === 'host',
+          micOn: state.micOn,
+          handRaised: state.handRaised,
+          isLocal: true,
+        },
+        ...Array.from(state.participants.values()).map((p) => ({ ...p, isLocal: false })),
+      ];
+
+      countEl.textContent = list.length;
+
+      container.innerHTML = list.map((p) => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl hover:bg-white/5 transition">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-full bg-gradient-to-br ${p.avatarColor} text-white font-bold text-xs flex items-center justify-center shrink-0">
+              ${escapeHtml(getInitials(p.name))}
+            </div>
+            <div class="min-w-0">
+              <p class="text-sm font-medium text-white truncate flex items-center gap-1">
+                ${escapeHtml(p.name)}
+                ${p.isHost ? ICONS.crown : ''}
+              </p>
+              <p class="text-[11px] text-slate-400">
+                ${p.isHost ? 'Arama Sahibi' : 'Katılımcı'}
+                ${p.handRaised ? ' • ✋ El kaldırdı' : ''}
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1 shrink-0">
+            <span class="p-1.5 ${p.micOn ? 'text-slate-400' : 'text-red-400'}">
+              ${p.micOn
+                ? `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/></svg>`
+                : `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/></svg>`}
+            </span>
+            ${!p.isLocal && state.role === 'host' ? `
+              <button
+                onclick="hostMuteGuest('${escapeHtml(p.peerId)}')"
+                class="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 text-xs"
+                title="Sustur"
+              >🔇</button>
+              <button
+                onclick="hostKickGuest('${escapeHtml(p.peerId)}')"
+                class="p-1.5 rounded-lg hover:bg-red-500/20 text-red-400 text-xs"
+                title="Çıkar"
+              >✕</button>
+            ` : ''}
+          </div>
+        </div>
+      `).join('');
+
+      renderWaitingRoomUI();
+    }
+
+    /* --- SOHBET, EL KALDIRMA & TEPKİLER --- */
+    function handleChatSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+
+      const payload = {
+        type: 'CHAT_MESSAGE',
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        peerId: state.myPeerId,
+        senderName: state.username,
+        text,
+        timestamp: Date.now(),
+      };
+      addChatMessage(payload);
+
+      if (state.role === 'host') {
+        broadcastToApprovedGuests(payload);
+      } else if (state.hostDataConn) {
+        safeSend(state.hostDataConn, payload);
+      }
+    }
+
+    function addChatMessage(msg) {
+      state.chatMessages.push(msg);
+      if (state.activeDrawer !== 'chat' && msg.peerId !== state.myPeerId) {
+        state.unreadChat += 1;
+        playSound('chat');
+      }
+      updateUnreadBadge();
+      renderChatMessages();
+    }
+
+    function renderChatMessages() {
+      const box = document.getElementById('chat-messages-container');
+      if (!box) return;
+      if (state.chatMessages.length === 0) {
+        box.innerHTML = `<div class="h-full flex items-center justify-center text-center text-xs text-slate-500 px-6">Henüz mesaj yok. İlk mesajı siz yazın!</div>`;
+        return;
+      }
+
+      box.innerHTML = state.chatMessages.map((m) => {
+        const isMine = m.peerId === state.myPeerId;
+        const time = new Date(m.timestamp || Date.now()).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+        return `
+          <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}">
+            <div class="flex items-center gap-1.5 text-[10px] text-slate-400 mb-1 px-1">
+              <span class="font-semibold text-slate-300">${isMine ? 'Sen' : escapeHtml(m.senderName)}</span>
+              <span>•</span>
+              <span>${time}</span>
+            </div>
+            <div class="max-w-[85%] px-3.5 py-2 rounded-2xl text-xs sm:text-sm leading-relaxed break-words ${
+              isMine ? 'bg-blue-600 text-white rounded-tr-sm' : 'bg-meet-elevated text-slate-100 rounded-tl-sm'
+            }">${escapeHtml(m.text)}</div>
+          </div>
+        `;
+      }).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function updateUnreadBadge() {
+      const badge = document.getElementById('badge-unread-chat');
+      if (!badge) return;
+      if (state.unreadChat > 0) {
+        badge.textContent = state.unreadChat > 9 ? '9+' : String(state.unreadChat);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function toggleHandRaise() {
+      state.handRaised = !state.handRaised;
+      if (state.handRaised) {
+        playSound('hand');
+      }
+      refreshMediaButtons();
+      syncLocalParticipantState();
+      broadcastMediaState();
+    }
+
+    function toggleReactionsBar() {
+      document.getElementById('reactions-popover').classList.toggle('hidden');
+    }
+
+    function sendReaction(emoji) {
+      document.getElementById('reactions-popover').classList.add('hidden');
+      spawnReaction(emoji, state.username);
+      const payload = { type: 'REACTION', emoji, senderName: state.username };
+      if (state.role === 'host') {
+        broadcastToApprovedGuests(payload);
+      } else if (state.hostDataConn) {
+        safeSend(state.hostDataConn, payload);
+      }
+    }
+
+    function spawnReaction(emoji, senderName) {
+      const layer = document.getElementById('reactions-layer');
+      if (!layer) return;
+      const node = document.createElement('div');
+      const leftPct = 15 + Math.random() * 70;
+      node.className = 'reaction-particle fixed bottom-20 flex flex-col items-center gap-1';
+      node.style.left = `${leftPct}%`;
+      node.innerHTML = `
+        <span class="text-4xl drop-shadow-lg">${emoji}</span>
+        <span class="px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-semibold whitespace-nowrap">${escapeHtml(senderName || '')}</span>
+      `;
+      layer.appendChild(node);
+      setTimeout(() => node.remove(), 3100);
+    }
+
+    /* --- YAN PANEL YÖNETİMİ --- */
+    function toggleDrawer(tab) {
+      const drawer = document.getElementById('side-drawer');
+      const titleEl = document.getElementById('drawer-title');
+
+      // Aynı sekmeye tekrar tıklandıysa kapat
+      if (!tab || state.activeDrawer === tab) {
+        state.activeDrawer = null;
+        drawer.classList.add('hidden');
+        updateTabButtons();
+        return;
+      }
+
+      state.activeDrawer = tab;
+      drawer.classList.remove('hidden');
+
+      const titles = {
+        people: 'Katılımcılar',
+        chat: 'Toplantı Sohbeti',
+        info: 'Toplantı Bilgileri',
+        settings: 'Ayarlar',
+      };
+      titleEl.textContent = titles[tab] || '';
+
+      ['people', 'chat', 'info', 'settings'].forEach((name) => {
+        document.getElementById(`drawer-${name}`).classList.toggle('hidden', name !== tab);
+      });
+
+      if (tab === 'chat') {
+        state.unreadChat = 0;
+        updateUnreadBadge();
+        renderChatMessages();
+        setTimeout(() => document.getElementById('chat-input')?.focus(), 100);
+      } else if (tab === 'people') {
+        renderParticipantsDrawer();
+      } else if (tab === 'settings') {
+        populateDeviceSelectors();
+      }
+
+      updateTabButtons();
+    }
+
+    function updateTabButtons() {
+      ['info', 'people', 'chat', 'settings'].forEach((t) => {
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (!btn) return;
+        const active = state.activeDrawer === t;
+        btn.classList.toggle('bg-blue-600/25', active);
+        btn.classList.toggle('text-blue-400', active);
+        btn.classList.toggle('text-slate-300', !active);
+      });
+    }
+
+    /* --- TOPLANTIDAN AYRILMA --- */
+    function promptLeaveMeeting() {
+      if (state.role === 'host') {
+        openConfirmModal(
+          'Toplantıyı Bitir',
+          'Arama sahibi sizsiniz. Ayrılırsanız sunucusuz mimari nedeniyle toplantı tüm katılımcılar için sonlandırılır.',
+          'Herkes İçin Bitir',
+          'bg-red-600 hover:bg-red-700',
+          () => {
+            broadcastToApprovedGuests({ type: 'ROOM_ENDED' });
+            setTimeout(() => navigateHome(), 200);
+          }
+        );
+      } else {
+        openConfirmModal(
+          'Toplantıdan Ayrıl',
+          'Bu görüşmeden ayrılmak istediğinizden emin misiniz?',
+          'Ayrıl',
+          'bg-red-600 hover:bg-red-700',
+          () => navigateHome()
+        );
+      }
+    }
+
+    /* --------------------------------------------------------------------- */
+    /* 8. BAŞLATMA & OLAY DİNLEYİCİLERİ                                      */
+    /* --------------------------------------------------------------------- */
+    function bindGlobalEvents() {
+      // Enter tuşu desteği
+      document.getElementById('home-room-code').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') handleHomeJoinClick();
+      });
+      document.getElementById('home-username').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const hasCode = document.getElementById('home-room-code').value.trim().length > 0;
+          if (hasCode) handleHomeJoinClick();
+          else handleCreateNewMeeting();
+        }
+      });
+      document.getElementById('prejoin-username').addEventListener('input', updatePrejoinAvatar);
+      document.getElementById('prejoin-username').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitPrejoinPrimary();
+      });
+
+      // Tepkiler menüsü dışına tıklayınca kapat
+      document.addEventListener('click', (e) => {
+        const pop = document.getElementById('reactions-popover');
+        const btn = document.getElementById('ctrl-react');
+        if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && !btn.contains(e.target)) {
+          pop.classList.add('hidden');
+        }
+      });
+
+      // Klavye kısayolları (M = Mikrofon, V = Kamera)
+      document.addEventListener('keydown', (e) => {
+        const tag = (e.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        if (state.view === 'home') return;
+
+        if (e.key.toLowerCase() === 'm') {
+          toggleMic();
+        } else if (e.key.toLowerCase() === 'v') {
+          toggleCam();
+        }
+      });
+
+      // Sayfa kapanırken host odasını temizle
+      window.addEventListener('beforeunload', () => {
+        if (state.role === 'host') {
+          broadcastToApprovedGuests({ type: 'ROOM_ENDED' });
+        }
+      });
+    }
+
+    function initApp() {
+      updateClocks();
+      setInterval(updateClocks, 15000);
+      bindGlobalEvents();
+
+      // Kayıtlı kullanıcı adını geri yükle
+      try {
+        const saved = localStorage.getItem('datameet_username');
+        if (saved) {
+          state.username = saved;
+          state.avatarColor = pickAvatarColor(saved);
+          document.getElementById('home-username').value = saved;
+        }
+      } catch (_) {}
+
+      // URL'de oda kodu varsa (örn: datameet.vercel.app/asd-asd-asd) doğrudan lobiye yönlendir
+      const initialCode = readRoomCodeFromUrl();
+      if (initialCode) {
+        enterPrejoin(initialCode, 'guest');
+      } else {
+        switchView('home');
+      }
+    }
+
+    window.addEventListener('load', initApp);
+  </script>
+</body>
+</html>
